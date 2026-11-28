@@ -38,7 +38,7 @@ export interface IOSDetail {
 }
 
 export interface IGameDocument extends Document {
-  // 🚀 TUZATILDI: Clerk ID'lari (String) va Mongo ID'larni ham ko'tarishi uchun Schema.Types.Mixed qilindi
+  // Clerk ID'lari (String) va Mongo ID'larni ham ko'tarishi uchun Schema.Types.Mixed
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   developerId: any;
   slug?: string;
@@ -48,10 +48,9 @@ export interface IGameDocument extends Document {
   selectedOS: Record<string, boolean>;
   osDetails: Record<string, IOSDetail>;
   priceType: "free" | "paid";
-  price: number;
-  lemonSqueezyVariantId?: string;
+  miCreditsPrice: number;
 
-  gameDownloads: number; // 👈 yangi
+  gameDownloads: number;
 
   payoutCardId?: Schema.Types.ObjectId | null;
 
@@ -109,7 +108,7 @@ const OSDetailSchema = new Schema<IOSDetail>(
 // 3. Asosiy Game Sxemasi
 const GameSchema = new Schema<IGameDocument>(
   {
-    // 🚀 TUZATILDI: Types.ObjectId o'rniga Schema.Types.Mixed ishlatildi!
+    // Types.ObjectId o'rniga Schema.Types.Mixed ishlatildi
     developerId: {
       type: Schema.Types.Mixed,
       required: true,
@@ -153,14 +152,10 @@ const GameSchema = new Schema<IGameDocument>(
       enum: ["free", "paid"],
       default: "free",
     },
-    price: {
+    miCreditsPrice: {
       type: Number,
       default: 0,
       min: 0,
-    },
-    lemonSqueezyVariantId: {
-      type: String,
-      index: true,
     },
     techData: {
       type: TechnicalDetailsSchema,

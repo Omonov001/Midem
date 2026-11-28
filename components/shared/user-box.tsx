@@ -22,6 +22,7 @@ import {
   UserCircle,
   LogIn,
   UserPlus,
+  Store,
 } from "lucide-react";
 import { useTheme } from "@/components/ui/theme-provider";
 import useTranslate from "@/hooks/use-translate";
@@ -206,6 +207,18 @@ function UserBox() {
                   <span className="flex-1 font-bold italic">
                     {t("Profile")}
                   </span>
+                </DropdownMenuItem>
+              </Link>
+
+              <Link href={`/${lng}/store`}>
+                <DropdownMenuItem
+                  className={cn(
+                    "flex items-center gap-3 px-3 py-2.5 rounded-xl cursor-pointer transition-colors focus:bg-amber-500/10 focus:text-amber-500 outline-none",
+                    !isDark && "hover:bg-slate-50",
+                  )}
+                >
+                  <Store className="size-4 text-amber-500" />
+                  <span className="flex-1 font-bold italic">Store</span>
                 </DropdownMenuItem>
               </Link>
 

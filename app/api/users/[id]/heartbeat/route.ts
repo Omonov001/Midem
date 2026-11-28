@@ -1,25 +1,26 @@
 import { NextResponse } from "next/server";
+import { auth } from "@clerk/nextjs/server";
 import User from "@/models/user.model";
 import { connectToDatabase } from "@/lib/mongoose";
 
-export async function PATCH(req: Request) {
+export async function PATCH() {
   try {
-    await connectToDatabase();
+    const { userId } = await auth();
 
-    const { clerkId } = await req.json();
-
-    if (!clerkId) {
+    if (!userId) {
       return NextResponse.json(
-        { error: "Clerk ID topilmadi" },
-        { status: 400 },
+        { error: "Tizimga kirmagansiz" },
+        { status: 401 },
       );
     }
 
+    await connectToDatabase();
+
     const user = await User.findOneAndUpdate(
-      { clerkId },
+      { clerkId: userId },
       { $set: { lastSeen: new Date() } },
-      { new: true },
-    );
+      { returnDocument: "after" },
+    ).select("lastSeen");
 
     if (!user) {
       return NextResponse.json(

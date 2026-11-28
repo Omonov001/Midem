@@ -4,17 +4,67 @@ import { connectToDatabase } from "@/lib/mongoose";
 import mongoose from "mongoose";
 import { auth } from "@clerk/nextjs/server";
 
-export async function GET(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+type Params = { params: Promise<{ id: string }> };
+
+const ROLES = ["user", "admin", "owner", "developer"] as const;
+
+// GET — foydalanuvchi faqat o'z ma'lumotini oladi
+export async function GET(_: Request, { params }: Params) {
   try {
-    let { userId } = await auth();
+    const { userId } = await auth();
 
     if (!userId) {
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-      userId = (await auth()).userId;
+      return NextResponse.json(
+        { error: "Tizimga kirmagansiz" },
+        { status: 401 },
+      );
     }
+
+    const { id } = await params;
+
+    if (!id || id === "undefined" || id === "null") {
+      return NextResponse.json(
+        { error: "Foydalanuvchi ID si yuborilmadi" },
+        { status: 400 },
+      );
+    }
+
+    if (id !== userId) {
+      return NextResponse.json({ error: "Ruxsat yo'q" }, { status: 403 });
+    }
+
+    await connectToDatabase();
+
+    const user = await User.findOne({ clerkId: userId }).select(
+      "name email miCredits role clerkId",
+    );
+
+    if (!user) {
+      return NextResponse.json(
+        { error: "Foydalanuvchi topilmadi" },
+        { status: 404 },
+      );
+    }
+
+    return NextResponse.json({
+      id: user._id.toString(),
+      clerkId: user.clerkId,
+      name: user.name,
+      email: user.email,
+      miCredits: user.miCredits ?? 0,
+      role: user.role,
+    });
+  } catch (error) {
+    console.error("GET /api/users/[id] xatosi:", error);
+
+    return NextResponse.json({ error: "Server xatoligi" }, { status: 500 });
+  }
+}
+
+// PATCH — vakolatli Admin yoki Owner
+export async function PATCH(_: Request, { params }: Params) {
+  try {
+    const { userId } = await auth();
 
     if (!userId) {
       return NextResponse.json(
@@ -25,6 +75,18 @@ export async function GET(
 
     await connectToDatabase();
 
+    const actor = await User.findOne({ clerkId: userId }).select(
+      "role isBanned",
+    );
+
+    if (!actor || actor.isBanned) {
+      return NextResponse.json({ error: "Ruxsat yo'q" }, { status: 403 });
+    }
+
+    if (actor.role !== "owner" && actor.role !== "admin") {
+      return NextResponse.json({ error: "Ruxsat yo'q" }, { status: 403 });
+    }
+
     const { id } = await params;
 
     if (!id || id === "undefined" || id === "null") {
@@ -34,67 +96,53 @@ export async function GET(
       );
     }
 
+    const body = await _.json();
+
     const filter = mongoose.Types.ObjectId.isValid(id)
       ? { _id: id }
       : { clerkId: id };
 
-    const user = await User.findOne(filter).select(
-      "name email balance availableBalance pendingBalance totalEarnings role clerkId",
-    );
+    const target = await User.findOne(filter).select("role isBanned clerkId");
 
-    if (!user) {
+    if (!target) {
       return NextResponse.json(
         { error: "Foydalanuvchi topilmadi" },
         { status: 404 },
       );
     }
 
-    // Faqat login qilgan user o'z ma'lumotini oladi
-    if (user.clerkId !== userId) {
-      return NextResponse.json({ error: "Ruxsat yo'q" }, { status: 403 });
-    }
-
-    return NextResponse.json({
-      ...user.toObject(),
-      id: user._id.toString(),
-    });
-  } catch (error) {
-    console.error("GET /api/users/[id] xatosi:", error);
-
-    return NextResponse.json(
-      {
-        error: error instanceof Error ? error.message : "Xatolik yuz berdi",
-      },
-      { status: 500 },
-    );
-  }
-}
-
-export async function PATCH(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    await connectToDatabase();
-
-    const { id } = await params;
-    const body = await req.json();
-
-    if (!id || id === "undefined" || id === "null") {
+    // Admin Owner yoki boshqa Admin'ni boshqara olmaydi
+    if (
+      actor.role === "admin" &&
+      (target.role === "owner" || target.role === "admin")
+    ) {
       return NextResponse.json(
-        { error: "Foydalanuvchi ID si yuborilmadi" },
-        { status: 400 },
+        { error: "Bu foydalanuvchini boshqarish mumkin emas" },
+        { status: 403 },
       );
     }
 
     const allowedFields: Record<string, unknown> = {};
 
-    // ROLE
+    // ROLE faqat OWNER tomonidan o'zgartiriladi
     if (body.role !== undefined) {
-      const allowedRoles = ["user", "admin", "owner", "developer"];
+      if (actor.role !== "owner") {
+        return NextResponse.json(
+          { error: "Role o'zgartirish faqat Owner uchun" },
+          { status: 403 },
+        );
+      }
 
-      if (!allowedRoles.includes(body.role)) {
+      if (!ROLES.includes(body.role)) {
         return NextResponse.json({ error: "Noto'g'ri role" }, { status: 400 });
+      }
+
+      // Owner boshqa Owner'ni role orqali o'zgartira olmaydi
+      if (target.role === "owner") {
+        return NextResponse.json(
+          { error: "Owner role'ini o'zgartirish mumkin emas" },
+          { status: 403 },
+        );
       }
 
       allowedFields.role = body.role;
@@ -109,6 +157,13 @@ export async function PATCH(
         );
       }
 
+      if (target.role === "owner") {
+        return NextResponse.json(
+          { error: "Owner'ni ban qilish mumkin emas" },
+          { status: 403 },
+        );
+      }
+
       allowedFields.isBanned = body.isBanned;
     }
 
@@ -119,15 +174,11 @@ export async function PATCH(
       );
     }
 
-    const filter = mongoose.Types.ObjectId.isValid(id)
-      ? { _id: id }
-      : { clerkId: id };
-
     const updatedUser = await User.findOneAndUpdate(
       filter,
       { $set: allowedFields },
       {
-        new: true,
+        returnDocument: "after",
         runValidators: true,
       },
     );
@@ -149,19 +200,34 @@ export async function PATCH(
   } catch (error) {
     console.error("PATCH /api/users/[id] xatosi:", error);
 
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Xatolik yuz berdi" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Server xatoligi" }, { status: 500 });
   }
 }
 
-export async function DELETE(
-  req: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
+// DELETE — faqat Owner, Owner hisobini o'chirish taqiqlangan
+export async function DELETE(_: Request, { params }: Params) {
   try {
+    const { userId } = await auth();
+
+    if (!userId) {
+      return NextResponse.json(
+        { error: "Tizimga kirmagansiz" },
+        { status: 401 },
+      );
+    }
+
     await connectToDatabase();
+
+    const actor = await User.findOne({ clerkId: userId }).select(
+      "role isBanned",
+    );
+
+    if (!actor || actor.isBanned || actor.role !== "owner") {
+      return NextResponse.json(
+        { error: "Faqat Owner ruxsatiga ega" },
+        { status: 403 },
+      );
+    }
 
     const { id } = await params;
 
@@ -175,6 +241,22 @@ export async function DELETE(
     const filter = mongoose.Types.ObjectId.isValid(id)
       ? { _id: id }
       : { clerkId: id };
+
+    const target = await User.findOne(filter).select("role clerkId");
+
+    if (!target) {
+      return NextResponse.json(
+        { error: "Foydalanuvchi topilmadi" },
+        { status: 404 },
+      );
+    }
+
+    if (target.role === "owner") {
+      return NextResponse.json(
+        { error: "Owner hisobini o'chirish mumkin emas" },
+        { status: 403 },
+      );
+    }
 
     const deletedUser = await User.findOneAndDelete(filter);
 
@@ -195,9 +277,6 @@ export async function DELETE(
   } catch (error) {
     console.error("DELETE /api/users/[id] xatosi:", error);
 
-    return NextResponse.json(
-      { error: error instanceof Error ? error.message : "Xatolik yuz berdi" },
-      { status: 500 },
-    );
+    return NextResponse.json({ error: "Server xatoligi" }, { status: 500 });
   }
 }

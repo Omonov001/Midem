@@ -12,11 +12,10 @@ export interface IUser extends Document {
 
   role: "user" | "admin" | "owner" | "developer";
 
-  // Stripe Connect
-  stripeAccountId?: string | null;
+  // MI Credits
+  miCredits: number;
 
   // Dashboard statistikasi
-  balance: number;
   gamesCount: number;
   achievements: number;
   playtime: number;
@@ -31,10 +30,6 @@ export interface IUser extends Document {
 
   // Ban holati
   isBanned: boolean;
-
-  availableBalance: number;
-  pendingBalance: number;
-  totalEarnings: number;
 
   // Oxirgi faollik
   lastSeen: Date;
@@ -80,26 +75,20 @@ const UserSchema = new Schema<IUser>(
       required: true,
     },
 
-    // ROLE
     role: {
       type: String,
       enum: ["user", "admin", "owner", "developer"],
       default: "user",
     },
 
-    // STRIPE CONNECT
-    stripeAccountId: {
-      type: String,
-      default: null,
-      index: true,
-    },
-
-    // DASHBOARD VA STATISTIKA
-    balance: {
+    // MI CREDITS
+    miCredits: {
       type: Number,
       default: 0,
+      min: 0,
     },
 
+    // DASHBOARD STATISTIKASI
     gamesCount: {
       type: Number,
       default: 0,
@@ -143,24 +132,6 @@ const UserSchema = new Schema<IUser>(
       type: Boolean,
       default: false,
       index: true,
-    },
-
-    availableBalance: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-
-    pendingBalance: {
-      type: Number,
-      default: 0,
-      min: 0,
-    },
-
-    totalEarnings: {
-      type: Number,
-      default: 0,
-      min: 0,
     },
 
     // USER OXIRGI FAOLLIGI
