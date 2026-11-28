@@ -63,6 +63,10 @@ export default function StorePage() {
   const [coinsLoading, setCoinsLoading] = useState(true);
   const [coinsError, setCoinsError] = useState("");
 
+  const [selectedCoinId, setSelectedCoinId] = useState("");
+  const [requestLoading, setRequestLoading] = useState(false);
+  const [requestError, setRequestError] = useState("");
+
   // MI Coins ma'lumotlarini server API'dan olish
   useEffect(() => {
     const controller = new AbortController();
@@ -168,6 +172,57 @@ export default function StorePage() {
       currency,
       maximumFractionDigits: 2,
     }).format(price);
+  };
+
+  // Tanlangan MI Coins
+  const selectedCoin = coins.find((coin) => coin.id === selectedCoinId);
+
+  // Telegram orqali xarid so‘rovi yuborish
+  const handlePurchaseRequest = async () => {
+    if (!isLoaded) return;
+
+    if (!user) {
+      setRequestError("Xarid qilish uchun avval tizimga kiring.");
+      return;
+    }
+
+    if (!selectedCoin) {
+      setRequestError("Avval MI Coins miqdorini tanlang.");
+      return;
+    }
+
+    try {
+      setRequestLoading(true);
+      setRequestError("");
+
+      const response = await fetch("/api/store/purchase", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          packageId: selectedCoin.id,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok || !data.success || !data.telegramUrl) {
+        throw new Error(data.error || "So‘rov yuborishda xatolik yuz berdi.");
+      }
+
+      window.location.href = data.telegramUrl;
+    } catch (error) {
+      console.error("Purchase request error:", error);
+
+      setRequestError(
+        error instanceof Error
+          ? error.message
+          : "Kutilmagan xatolik yuz berdi.",
+      );
+    } finally {
+      setRequestLoading(false);
+    }
   };
 
   return (
@@ -282,7 +337,6 @@ export default function StorePage() {
                   key={item.id}
                   className="relative overflow-hidden rounded-[28px] border border-slate-200 bg-white p-6 dark:border-white/10 dark:bg-white/[0.025]"
                 >
-                  {/* CARD CONTENT */}
                   <div className="pointer-events-none select-none blur-[3px]">
                     <div
                       className={`absolute -right-12 -top-12 size-44 rounded-full bg-gradient-to-br ${item.color} blur-2xl`}
@@ -307,7 +361,6 @@ export default function StorePage() {
                     </div>
                   </div>
 
-                  {/* SOON OVERLAY */}
                   <div className="absolute inset-0 z-10 flex items-center justify-center bg-white/30 backdrop-blur-[2px] dark:bg-[#080d18]/40">
                     <div className="rounded-2xl border border-blue-400/30 bg-[#08152e]/90 px-8 py-4 text-center shadow-2xl shadow-blue-950/30">
                       <span className="text-2xl font-black tracking-[0.25em] text-blue-300">
@@ -389,9 +442,19 @@ export default function StorePage() {
           {!coinsLoading && !coinsError && coins.length > 0 && (
             <div className="mt-8 grid gap-5 sm:grid-cols-2 xl:grid-cols-4">
               {coins.map((coin) => (
-                <div
+                <button
                   key={coin.id}
-                  className="group relative overflow-hidden rounded-[28px] border border-slate-200 bg-white p-6 transition duration-300 hover:-translate-y-1 hover:border-blue-400 hover:shadow-xl hover:shadow-blue-950/5 dark:border-white/10 dark:bg-[#101a2c]"
+                  type="button"
+                  onClick={() => {
+                    setSelectedCoinId(coin.id);
+                    setRequestError("");
+                  }}
+                  aria-pressed={selectedCoinId === coin.id}
+                  className={`group relative overflow-hidden rounded-[28px] border bg-white p-6 text-left transition duration-300 hover:-translate-y-1 hover:shadow-xl dark:bg-[#101a2c] ${
+                    selectedCoinId === coin.id
+                      ? "border-blue-500 ring-2 ring-blue-500/20"
+                      : "border-slate-200 hover:border-blue-400 dark:border-white/10"
+                  }`}
                 >
                   <div className="pointer-events-none absolute -right-12 -top-12 size-40 rounded-full bg-blue-500/10 blur-3xl transition group-hover:bg-blue-500/20" />
 
@@ -429,8 +492,21 @@ export default function StorePage() {
                         <ArrowRight className="size-5" />
                       </div>
                     </div>
+
+                    <div className="mt-5 flex items-center gap-2 text-xs font-bold">
+                      {selectedCoinId === coin.id ? (
+                        <>
+                          <CheckCircle2 className="size-4 text-emerald-500" />
+                          <span className="text-emerald-500">Tanlandi</span>
+                        </>
+                      ) : (
+                        <span className="text-slate-400">
+                          Tanlash uchun bosing
+                        </span>
+                      )}
+                    </div>
                   </div>
-                </div>
+                </button>
               ))}
             </div>
           )}
@@ -481,14 +557,36 @@ export default function StorePage() {
                   To‘lov tasdiqlangandan keyin balans to‘ldiriladi
                 </div>
 
+                {requestError && (
+                  <p className="mt-4 rounded-xl bg-red-500/10 p-3 text-sm font-semibold text-red-500">
+                    {requestError}
+                  </p>
+                )}
+
                 <button
                   type="button"
-                  disabled
-                  className="mt-7 flex h-12 w-full cursor-not-allowed items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white opacity-50"
+                  onClick={handlePurchaseRequest}
+                  disabled={requestLoading || !selectedCoin}
+                  className="mt-7 flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 text-sm font-bold text-white transition hover:bg-blue-500 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                  Hozircha tayyorlanmoqda
-                  <Clock className="size-4" />
+                  {requestLoading ? (
+                    <>
+                      <RefreshCw className="size-4 animate-spin" />
+                      So‘rov yuborilmoqda...
+                    </>
+                  ) : (
+                    <>
+                      Telegram orqali so‘rov yuborish
+                      <Send className="size-4" />
+                    </>
+                  )}
                 </button>
+
+                {!selectedCoin && (
+                  <p className="mt-3 text-center text-xs text-slate-400">
+                    Davom etish uchun avval MI Coins miqdorini tanlang.
+                  </p>
+                )}
               </div>
             </div>
 
