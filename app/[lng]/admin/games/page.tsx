@@ -466,7 +466,9 @@ export default function MyGamesPage() {
                       )}
                     >
                       <Coins size={11} />
-                      {game.priceType === "free" ? "Tekin" : `${game.price}$`}
+                      {game.priceType === "free"
+                        ? "Tekin"
+                        : `${game.miCreditsPrice} MI Coins`}
                     </span>
                   </div>
                 </div>

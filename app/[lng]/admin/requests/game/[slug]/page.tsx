@@ -603,7 +603,7 @@ export default function GameDetailRequest() {
               <div className="flex justify-between items-center py-1.5 border-b border-slate-100 dark:border-slate-800/60 gap-2">
                 <span className="shrink-0">Narx turi:</span>
                 <span className="font-bold uppercase text-slate-800 dark:text-white text-[10px] break-all text-right">
-                  {gameItem.priceType} ({gameItem.price})
+                  {gameItem.priceType} ({gameItem.miCreditsPrice})
                 </span>
               </div>
 

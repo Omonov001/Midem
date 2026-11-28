@@ -165,10 +165,9 @@ function Page() {
 
   const stats = [
     {
-      key: "balance",
-      value: `$${(userData?.balance || 0).toLocaleString("en-US", {
-        minimumFractionDigits: 2,
-      })}`,
+      key: "miCoins",
+      value: `${(userData?.miCredits || 0).toLocaleString("en-US")}`,
+      unit: "MI Coins",
       icon: <Wallet className="w-5 h-5" />,
       color: "text-emerald-500",
       bg: "bg-emerald-500/10 dark:bg-emerald-500/15",
