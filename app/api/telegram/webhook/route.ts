@@ -4,7 +4,7 @@ import { createHash } from "crypto";
 import { connectToDatabase } from "@/lib/mongoose";
 import Payout from "@/models/payout.model";
 import User from "@/models/user.model";
-import PurchaseRequest from "@/models/purchase-request.model";
+import PurchaseRequest from "@/models/payout-request.model";
 
 const token =
   process.env.TELEGRAM_STORE_BOT_TOKEN || process.env.TELEGRAM_BOT_TOKEN;
