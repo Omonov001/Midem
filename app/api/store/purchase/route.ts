@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { auth } from "@clerk/nextjs/server";
+import { auth, clerkClient } from "@clerk/nextjs/server";
 import { randomBytes, createHash } from "crypto";
 
 import User from "@/models/user.model";
@@ -58,14 +58,42 @@ export async function POST(req: Request) {
       );
     }
 
-    if (!user.username || !user.email) {
+    // Clerk'dan foydalanuvchi ma'lumotlarini olish
+    const clerk = await clerkClient();
+    const clerkUser = await clerk.users.getUser(userId);
+
+    const username = (clerkUser.username || user.username || "").trim();
+
+    const email = (
+      clerkUser.primaryEmailAddress?.emailAddress ||
+      user.email ||
+      ""
+    ).trim();
+
+    if (!username || !email) {
       return NextResponse.json(
-        { error: "Profilingizda username va email bo'lishi kerak" },
+        {
+          error:
+            "Clerk profilingizda username va email mavjudligini tekshiring",
+        },
         { status: 400 },
       );
     }
 
-    const botUsername = process.env.TELEGRAM_STORE_BOT_USERNAME;
+    // Clerk'dagi ma'lumotlarni MongoDB bilan sinxronlash
+    await User.updateOne(
+      { clerkId: userId },
+      {
+        $set: {
+          username,
+          email,
+        },
+      },
+    );
+
+    const botUsername =
+      process.env.TELEGRAM_STORE_BOT_USERNAME ||
+      process.env.TELEGRAM_BOT_USERNAME;
 
     if (!botUsername) {
       return NextResponse.json(
@@ -75,14 +103,15 @@ export async function POST(req: Request) {
     }
 
     const rawToken = randomBytes(32).toString("hex");
+
     const startTokenHash = createHash("sha256").update(rawToken).digest("hex");
 
     const expiresAt = new Date(Date.now() + 15 * 60 * 1000);
 
     const purchase = await PurchaseRequest.create({
       clerkId: user.clerkId,
-      username: user.username,
-      email: user.email,
+      username,
+      email,
       packageId: selectedPackage.id,
       credits: selectedPackage.credits,
       price: selectedPackage.price,
