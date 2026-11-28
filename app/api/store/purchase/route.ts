@@ -3,7 +3,7 @@ import { auth, clerkClient } from "@clerk/nextjs/server";
 import { randomBytes, createHash } from "crypto";
 
 import User from "@/models/user.model";
-import PurchaseRequest from "@/models/purchase.model";
+import PurchaseRequest from "@/models/payout-request.model";
 import { CREDIT_PACKAGES } from "@/config/credit-packages";
 import { connectToDatabase } from "@/lib/mongoose";
 
@@ -58,35 +58,36 @@ export async function POST(req: Request) {
       );
     }
 
-    // Clerk'dan foydalanuvchi ma'lumotlarini olish
+    // Clerk ma'lumotlarini olish
     const clerk = await clerkClient();
     const clerkUser = await clerk.users.getUser(userId);
 
-    const username = (clerkUser.username || user.username || "").trim();
+    // Username ixtiyoriy
+    const username =
+      (clerkUser.username || user.username || "").trim() ||
+      "Username kiritilmagan";
 
+    // Email majburiy
     const email = (
       clerkUser.primaryEmailAddress?.emailAddress ||
       user.email ||
       ""
     ).trim();
 
-    if (!username || !email) {
+    if (!email) {
       return NextResponse.json(
-        {
-          error:
-            "Clerk profilingizda username va email mavjudligini tekshiring",
-        },
+        { error: "Email profilingizda mavjud emas" },
         { status: 400 },
       );
     }
 
-    // Clerk'dagi ma'lumotlarni MongoDB bilan sinxronlash
+    // Emailni MongoDB bilan sinxronlash
     await User.updateOne(
       { clerkId: userId },
       {
         $set: {
-          username,
           email,
+          ...(username !== "Username kiritilmagan" ? { username } : {}),
         },
       },
     );
