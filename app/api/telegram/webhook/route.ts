@@ -3,7 +3,7 @@ import { connectToDatabase } from "@/lib/mongoose";
 import Payout from "@/models/payout.model";
 import User from "@/models/user.model";
 
-const token = process.env.TELEGRAM_BOT_TOKEN;
+const token = process.env.TELEGRAM_STORE_BOT_TOKEN;
 
 export async function POST(req: Request) {
   try {
