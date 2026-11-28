@@ -3,7 +3,7 @@ import { auth } from "@clerk/nextjs/server";
 import { randomBytes, createHash } from "crypto";
 
 import User from "@/models/user.model";
-import PurchaseRequest from "@/models/purchase-request.model";
+import PurchaseRequest from "@/models/purchase.model";
 import { CREDIT_PACKAGES } from "@/config/credit-packages";
 import { connectToDatabase } from "@/lib/mongoose";
 
@@ -65,7 +65,7 @@ export async function POST(req: Request) {
       );
     }
 
-    const botUsername = process.env.TELEGRAM_BOT_USERNAME;
+    const botUsername = process.env.TELEGRAM_STORE_BOT_USERNAME;
 
     if (!botUsername) {
       return NextResponse.json(

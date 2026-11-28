@@ -21,7 +21,7 @@ function escapeHtml(value: string) {
 }
 
 async function sendTelegramMessage(chatId: string, text: string) {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+  const botToken = process.env.TELEGRAM_STORE_BOT_TOKEN;
 
   if (!botToken) {
     throw new Error("Telegram bot token sozlanmagan");
