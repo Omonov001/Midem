@@ -1,6 +1,7 @@
 import { clerkMiddleware, createRouteMatcher } from "@clerk/nextjs/server";
 import createMiddleware from "next-intl/middleware";
 import type { NextRequest } from "next/server";
+import { NextResponse } from "next/server";
 
 import User from "@/models/user.model";
 import { connectToDatabase } from "@/lib/mongoose";
@@ -13,8 +14,15 @@ const intlMiddleware = createMiddleware({
 });
 
 // =========================================================
-// PUBLIC ROUTE'LAR
-// Login qilmagan user ham kira oladi
+// TELEGRAM WEBHOOK
+// Clerk va next-intl middleware'dan mustaqil public endpoint
+// =========================================================
+
+const isTelegramWebhook = (request: NextRequest) =>
+  request.nextUrl.pathname === "/api/store/telegram/webhook";
+
+// =========================================================
+// PUBLIC ROUTES
 // =========================================================
 
 const isPublicRoute = createRouteMatcher([
@@ -25,35 +33,30 @@ const isPublicRoute = createRouteMatcher([
   "/:locale/games",
   "/:locale/games/(.*)",
   "/:locale/contact",
-  "/:locale/PrivacyPolicy", // ← Yangi qo'shildi: Kirish ochiq
-  "/:locale/TermsOfUse", // ← Yangi qo'shildi: Kirish ochiq
+  "/:locale/PrivacyPolicy",
+  "/:locale/TermsOfUse",
 ]);
 
-// Developer panel
 const isDeveloperRoute = createRouteMatcher(["/:locale/developer(.*)"]);
-
-// Admin panel
 const isAdminRoute = createRouteMatcher(["/:locale/admin(.*)"]);
-
-// Owner panel
 const isOwnerRoute = createRouteMatcher(["/:locale/owner(.*)"]);
-
-// Banned page
 const isBannedRoute = createRouteMatcher(["/:locale/banned"]);
 
-// API va Webhook
 const isApiOrWebhookRoute = createRouteMatcher(["/api(.*)", "/trpc(.*)"]);
-
-// =========================================================
-// FAQAT LOGIN TALAB QILINADIGAN, ROLE TEKSHIRILMAYDIGAN SAHIFALAR
-// "admin-list" nomi "admin(.*)" patterniga tasodifan mos kelib qolgani
-// uchun bu yerda alohida ajratildi — bu yerga har qanday login
-// qilgan user kira oladi, role muhim emas
-// =========================================================
 
 const isOpenToAllLoggedInRoute = createRouteMatcher(["/:locale/admins-list"]);
 
+// =========================================================
+// CLERK MIDDLEWARE
+// =========================================================
+
 export default clerkMiddleware(async (auth, request: NextRequest) => {
+  // Telegram webhook Clerk auth va ban tekshiruvlaridan o'tmaydi.
+  // Next.js API route handler'iga to'g'ridan-to'g'ri o'tadi.
+  if (isTelegramWebhook(request)) {
+    return NextResponse.next();
+  }
+
   // =========================================================
   // BANNED USER CHECK
   // =========================================================
@@ -71,13 +74,13 @@ export default clerkMiddleware(async (auth, request: NextRequest) => {
       if (user?.isBanned === true) {
         const pathname = request.nextUrl.pathname;
 
+        const firstSegment = pathname.split("/")[1];
+
         const locale =
-          pathname.split("/")[1] &&
-          ["en", "uz", "tr", "ru"].includes(pathname.split("/")[1])
-            ? pathname.split("/")[1]
+          firstSegment && ["en", "uz", "tr", "ru"].includes(firstSegment)
+            ? firstSegment
             : "uz";
 
-        // API / TRPC
         if (isApiOrWebhookRoute(request)) {
           return new Response(
             JSON.stringify({
@@ -93,8 +96,7 @@ export default clerkMiddleware(async (auth, request: NextRequest) => {
           );
         }
 
-        // Oddiy sahifa
-        return Response.redirect(new URL(`/${locale}/banned`, request.url));
+        return NextResponse.redirect(new URL(`/${locale}/banned`, request.url));
       }
     } catch (error) {
       console.error("BAN CHECK ERROR:", error);
@@ -103,7 +105,6 @@ export default clerkMiddleware(async (auth, request: NextRequest) => {
 
   // =========================================================
   // LOGIN PROTECTION
-  // Public bo'lmagan barcha sahifalar login talab qiladi
   // =========================================================
 
   if (
@@ -123,45 +124,39 @@ export default clerkMiddleware(async (auth, request: NextRequest) => {
     isAdminRoute(request) ||
     isOwnerRoute(request)
   ) {
-    // Bu sahifalarga faqat login yetarli — role tekshirilmaydi
-    // (auth.protect() yuqorida allaqachon login borligini tekshirib bo'ldi)
-    if (isOpenToAllLoggedInRoute(request)) {
-      // hech narsa qilmaymiz, pastga o'tib ketamiz
-    } else {
-      const { userId } = await auth();
+    if (!isOpenToAllLoggedInRoute(request)) {
+      const { userId: currentUserId } = await auth();
 
-      // Login qilmagan
-      if (!userId) {
-        return Response.redirect(new URL("/uz", request.url));
+      if (!currentUserId) {
+        return NextResponse.redirect(new URL("/uz", request.url));
       }
 
       try {
         await connectToDatabase();
 
-        const user = await User.findOne({ clerkId: userId })
+        const user = await User.findOne({
+          clerkId: currentUserId,
+        })
           .select("role")
           .lean();
 
         const role = user?.role;
 
-        // Developer → faqat developer
         if (isDeveloperRoute(request) && role !== "developer") {
-          return Response.redirect(new URL("/uz", request.url));
+          return NextResponse.redirect(new URL("/uz", request.url));
         }
 
-        // Admin → faqat admin
         if (isAdminRoute(request) && role !== "admin") {
-          return Response.redirect(new URL("/uz", request.url));
+          return NextResponse.redirect(new URL("/uz", request.url));
         }
 
-        // Owner → faqat owner
         if (isOwnerRoute(request) && role !== "owner") {
-          return Response.redirect(new URL("/uz", request.url));
+          return NextResponse.redirect(new URL("/uz", request.url));
         }
       } catch (error) {
         console.error("ROLE CHECK ERROR:", error);
 
-        return Response.redirect(new URL("/uz", request.url));
+        return NextResponse.redirect(new URL("/uz", request.url));
       }
     }
   }
@@ -171,7 +166,7 @@ export default clerkMiddleware(async (auth, request: NextRequest) => {
   // =========================================================
 
   if (isApiOrWebhookRoute(request)) {
-    return;
+    return NextResponse.next();
   }
 
   // =========================================================
@@ -180,6 +175,10 @@ export default clerkMiddleware(async (auth, request: NextRequest) => {
 
   return intlMiddleware(request);
 });
+
+// =========================================================
+// MATCHER
+// =========================================================
 
 export const config = {
   matcher: [
