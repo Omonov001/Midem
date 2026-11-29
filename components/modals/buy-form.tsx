@@ -7,7 +7,7 @@ import { useTheme } from "@/components/ui/theme-provider";
 import {
   IoCloseOutline,
   IoShieldCheckmarkOutline,
-  IoCardOutline,
+  IoWalletOutline,
 } from "react-icons/io5";
 
 interface BuyFormModalProps {
@@ -27,7 +27,6 @@ export default function BuyFormModal({
 }: BuyFormModalProps) {
   const { resolvedTheme } = useTheme();
   const isDark = resolvedTheme === "dark";
-
   const { userId } = useAuth();
 
   const [loading, setLoading] = useState(false);
@@ -36,7 +35,12 @@ export default function BuyFormModal({
 
   const handleCheckout = async () => {
     if (!gameId) {
-      alert("Oyin ID topilmadi!");
+      alert("O'yin ID topilmadi!");
+      return;
+    }
+
+    if (!userId) {
+      alert("Avval tizimga kiring!");
       return;
     }
 
@@ -48,26 +52,24 @@ export default function BuyFormModal({
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({
-          gameId,
-        }),
+        body: JSON.stringify({ gameId }),
       });
 
       const data = await response.json();
 
-      if (!response.ok || !data.checkoutUrl) {
-        throw new Error(data.error || "To'lovni boshlashda xatolik yuz berdi!");
+      if (!response.ok) {
+        throw new Error(data.error || "Xarid qilishda xatolik yuz berdi!");
       }
 
-      // Lemon Squeezy Checkout
-      window.location.href = data.checkoutUrl;
+      alert("O'yin muvaffaqiyatli sotib olindi!");
+      window.location.reload();
     } catch (error) {
-      console.error("Checkout Error:", error);
+      console.error("Purchase Error:", error);
 
       alert(
         error instanceof Error
           ? error.message
-          : "To'lovni boshlashda xatolik yuz berdi!",
+          : "Xarid qilishda xatolik yuz berdi!",
       );
 
       setLoading(false);
@@ -123,7 +125,7 @@ export default function BuyFormModal({
         >
           <div className="flex items-center gap-3">
             <div className="w-11 h-11 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center">
-              <IoCardOutline size={23} />
+              <IoWalletOutline size={23} />
             </div>
 
             <div>
@@ -132,7 +134,7 @@ export default function BuyFormModal({
               </p>
 
               <p className="text-lg font-black text-emerald-500">
-                {gamePrice}$
+                {gamePrice} MI Coins
               </p>
             </div>
           </div>
@@ -153,16 +155,16 @@ export default function BuyFormModal({
           />
 
           <div>
-            <p className="text-xs font-black uppercase">Xavfsiz tolov</p>
+            <p className="text-xs font-black uppercase">Xavfsiz xarid</p>
 
             <p className="text-[11px] opacity-60 mt-1 leading-relaxed">
-              Tolov Lemon Squeezy orqali amalga oshiriladi. Karta
-              malumotlaringiz MIDEM serverida saqlanmaydi.
+              Xarid summasi MIDEM hisobingizdagi MI Coins balansidan yechiladi.
+              Xarid server tomonidan tekshiriladi.
             </p>
           </div>
         </div>
 
-        {/* CHECKOUT BUTTON */}
+        {/* PURCHASE BUTTON */}
         <div className="space-y-2">
           <button
             type="button"
@@ -178,25 +180,25 @@ export default function BuyFormModal({
             {loading ? (
               <>
                 <span className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                Yonaltirilmoqda...
+                Xarid qilinmoqda...
               </>
             ) : (
               <>
-                <IoCardOutline size={18} />
-                Tolovga otish ({gamePrice}$)
+                <IoWalletOutline size={18} />
+                Sotib olish ({gamePrice} MI Coins)
               </>
             )}
           </button>
 
           {!userId && (
             <p className="text-xs text-center font-bold text-amber-500">
-              Avval royxatdan oting
+              Avval tizimga kiring
             </p>
           )}
         </div>
 
         <p className="text-[9px] text-center uppercase tracking-wider opacity-40 font-bold">
-          TEST MODE
+          MIDEM MI COINS
         </p>
       </div>
     </div>

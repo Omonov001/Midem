@@ -598,7 +598,7 @@ export default function PCGameDetail({ params }: PageProps) {
               <IoDownloadOutline className="text-lg" />
 
               {game.priceType === "paid" && !game.userHasBought
-                ? `Sotib olish (${game.price || "—"}$)`
+                ? `Sotib olish (${game.miCreditsPrice || "—"}$)`
                 : "Yuklab olish bo‘limiga o'tish"}
             </button>
           </div>
@@ -837,7 +837,7 @@ export default function PCGameDetail({ params }: PageProps) {
                           Yuklanmoqda...
                         </span>
                       ) : game.priceType === "paid" && !game.userHasBought ? (
-                        <span>Sotib olish ({game.price || "—"}$)</span>
+                        <span>Sotib olish ({game.miCreditsPrice || "—"}$)</span>
                       ) : (
                         <span className="flex items-center gap-1.5">
                           <IoDownloadOutline className="text-base" />
@@ -1029,7 +1029,7 @@ export default function PCGameDetail({ params }: PageProps) {
           isOpen={isBuyModalOpen}
           onClose={() => setIsBuyModalOpen(false)}
           gameTitle={title}
-          gamePrice={game.price || "0 so'm"}
+          gamePrice={String(game.miCreditsPrice || 0)}
           gameId={game._id}
         />
       </div>

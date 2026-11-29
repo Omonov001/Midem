@@ -5,7 +5,7 @@ export interface IPurchaseDocument extends Document {
   gameId: Schema.Types.ObjectId;
   developerId: Schema.Types.ObjectId;
 
-  lemonSqueezyOrderId: string;
+  transactionId: string;
 
   amount: number;
   currency: string;
@@ -15,10 +15,10 @@ export interface IPurchaseDocument extends Document {
   status: "paid" | "refunded";
 
   availableAt: Date;
+  releasedAt?: Date | null;
 
   createdAt: Date;
   updatedAt: Date;
-  releasedAt?: Date | null;
 }
 
 const PurchaseSchema = new Schema<IPurchaseDocument>(
@@ -44,7 +44,7 @@ const PurchaseSchema = new Schema<IPurchaseDocument>(
       index: true,
     },
 
-    lemonSqueezyOrderId: {
+    transactionId: {
       type: String,
       required: true,
       unique: true,
@@ -54,13 +54,14 @@ const PurchaseSchema = new Schema<IPurchaseDocument>(
     amount: {
       type: Number,
       required: true,
-      min: 0,
+      min: 1,
     },
 
     currency: {
       type: String,
       required: true,
-      uppercase: true,
+      default: "MIC",
+      enum: ["MIC"],
     },
 
     commission: {
