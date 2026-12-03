@@ -4,7 +4,9 @@ import { connectToDatabase } from "@/lib/mongoose";
 import User from "@/models/user.model";
 import Payout from "@/models/payout.model";
 
-const MIN_PAYOUT = 20;
+const MIN_PAYOUT = 20_000;
+const DEVELOPER_SHARE = 0.7;
+const COINS_PER_DOLLAR = 200;
 
 export async function POST(req: Request) {
   try {
@@ -22,21 +24,26 @@ export async function POST(req: Request) {
 
     if (!cardNumber || !cardholderName || !country) {
       return NextResponse.json(
-        { message: "Karta ma'lumotlari to'liq emas!" },
+        { message: "Bank ma'lumotlari to'liq emas!" },
         { status: 400 },
       );
     }
 
     const cleanCardNumber = String(cardNumber).replace(/\D/g, "");
+    const normalizedCountry = String(country).toUpperCase();
+    const isUzbekistan =
+      normalizedCountry === "UZ" || normalizedCountry === "UZBEKISTAN";
 
-    if (!/^\d{16}$/.test(cleanCardNumber)) {
+    if (!/^\d{20}$/.test(cleanCardNumber)) {
       return NextResponse.json(
-        { message: "Karta raqami 16 xonali bo'lishi kerak!" },
+        {
+          message: "Bank hisob raqami 20 xonali bo'lishi kerak!",
+        },
         { status: 400 },
       );
     }
 
-    if (country !== "UZ" && !/^\d{2}\/\d{2}$/.test(cardExpiry || "")) {
+    if (!isUzbekistan && !/^\d{2}\/\d{2}$/.test(cardExpiry || "")) {
       return NextResponse.json(
         {
           message: "Xalqaro kartalar uchun amal qilish muddati kerak!",
@@ -49,53 +56,39 @@ export async function POST(req: Request) {
 
     const dbUser = await User.findOne({
       clerkId: clerkUser.id,
+      role: "developer",
     });
 
     if (!dbUser) {
       return NextResponse.json(
-        { message: "Foydalanuvchi topilmadi!" },
+        { message: "Developer topilmadi!" },
         { status: 404 },
       );
     }
 
-    // Faqat AVAILABLE balans yechiladi
-    if (dbUser.availableBalance < MIN_PAYOUT) {
+    // Balans faqat tekshiriladi, undan hech narsa ayrilmaydi.
+    const balance = Math.floor(dbUser.miCredits || 0);
+
+    if (balance < MIN_PAYOUT) {
       return NextResponse.json(
         {
-          message: `Minimal yechish summasi $${MIN_PAYOUT}!`,
+          message: `Minimal yechish summasi ${MIN_PAYOUT.toLocaleString("en-US")} MI Coins!`,
+          balance,
+          minimum: MIN_PAYOUT,
         },
         { status: 400 },
       );
     }
 
-    const amount = dbUser.availableBalance;
+    // 70% developerga, 30% MIDEMga
+    const developerCoins = Math.floor(balance * DEVELOPER_SHARE);
+    const midemCoins = balance - developerCoins;
 
-    // Balansni atomik ravishda kamaytirish
-    const updatedUser = await User.findOneAndUpdate(
-      {
-        _id: dbUser._id,
-        availableBalance: { $gte: MIN_PAYOUT },
-      },
-      {
-        $inc: {
-          availableBalance: -amount,
-        },
-      },
-      {
-        new: true,
-      },
-    );
+    // 100 MI Coins = $0.50
+    const amount = Number((developerCoins / COINS_PER_DOLLAR).toFixed(2));
 
-    if (!updatedUser) {
-      return NextResponse.json(
-        {
-          message: "Balans o'zgargan. Iltimos, qaytadan urinib ko'ring.",
-        },
-        { status: 409 },
-      );
-    }
-
-    // Payout yaratish
+    // Faqat payout so'rovi yaratiladi.
+    // MI Coins balansiga tegilmaydi.
     const payout = await Payout.create({
       userId: dbUser._id,
       amount,
@@ -105,50 +98,61 @@ export async function POST(req: Request) {
       requestedAt: new Date(),
     });
 
-    // Telegram
+    // Telegram bildirishnomasi
     const token = process.env.TELEGRAM_BOT_TOKEN;
     const chatId = process.env.TELEGRAM_CHAT_ID;
 
     if (token && chatId) {
-      // Xavfsizlik uchun to'liq karta raqamini Telegramga yubormaymiz
-      const maskedCard = `**** **** **** ${cleanCardNumber.slice(-4)}`;
-
       const text =
         `💸 *Yangi Payout So'rovi*\n\n` +
         `👤 Developer: ${dbUser.name}\n` +
         `📧 Email: ${dbUser.email}\n` +
-        `💰 Summa: $${amount.toFixed(2)}\n\n` +
-        `🌍 Davlat: ${country === "UZ" ? "O'zbekiston" : "Xalqaro"}\n` +
-        `💳 Karta: \`${maskedCard}\`\n` +
+        `🪙 Joriy balans: ${balance.toLocaleString("en-US")} MI Coins\n` +
+        `💰 Developer ulushi: ${developerCoins.toLocaleString("en-US")} MI Coins ($${amount.toFixed(2)})\n` +
+        `🏦 MIDEM ulushi: ${midemCoins.toLocaleString("en-US")} MI Coins\n\n` +
+        `🌍 Davlat: ${isUzbekistan ? "O'zbekiston" : "Xalqaro"}\n` +
+        `🏦 Bank hisob raqami: \`${cleanCardNumber}\`\n` +
         (cardExpiry ? `📅 Muddat: ${cardExpiry}\n` : "") +
-        `🧑 Egasi: ${cardholderName}\n\n` +
+        `🧑 Hisob egasi: ${cardholderName}\n\n` +
+        `⚠️ MI Coins hali ayirilmadi. Admin qo'lda ayiradi.\n\n` +
         `🆔 Payout ID: ${payout._id}`;
 
-      await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          chat_id: chatId,
-          text,
-          parse_mode: "Markdown",
-          reply_markup: {
-            inline_keyboard: [
-              [
-                {
-                  text: "✅ To'landi",
-                  callback_data: `paid_${payout._id}`,
-                },
-                {
-                  text: "❌ Rad etish",
-                  callback_data: `reject_${payout._id}`,
-                },
-              ],
-            ],
+      try {
+        const telegramResponse = await fetch(
+          `https://api.telegram.org/bot${token}/sendMessage`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              chat_id: chatId,
+              text,
+              parse_mode: "Markdown",
+              reply_markup: {
+                inline_keyboard: [
+                  [
+                    {
+                      text: "✅ To'landi",
+                      callback_data: `paid_${payout._id}`,
+                    },
+                    {
+                      text: "❌ Rad etish",
+                      callback_data: `reject_${payout._id}`,
+                    },
+                  ],
+                ],
+              },
+            }),
           },
-        }),
-      });
+        );
+
+        if (!telegramResponse.ok) {
+          console.error("Telegram API error:", await telegramResponse.text());
+        }
+      } catch (telegramError) {
+        console.error("Telegram notification error:", telegramError);
+      }
     }
 
     return NextResponse.json(
@@ -156,7 +160,11 @@ export async function POST(req: Request) {
         success: true,
         message: "Payout so'rovi yuborildi!",
         payoutId: payout._id,
+        balanceUsed: balance,
+        developerCoins,
+        midemCoins,
         amount,
+        currency: "USD",
       },
       { status: 201 },
     );

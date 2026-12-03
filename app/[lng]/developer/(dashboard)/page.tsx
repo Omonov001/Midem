@@ -5,16 +5,13 @@
 "use client";
 
 import { useEffect, useState } from "react";
-
 import { useAuth, useUser } from "@clerk/nextjs";
-
 import {
   Gamepad2,
   Newspaper,
   MessageSquare,
   Star,
   ArrowUpRight,
-  TrendingUp,
   Wallet,
   X,
   CreditCard,
@@ -24,6 +21,7 @@ import {
   AlertCircle,
   Eye,
   Lock,
+  Coins,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -57,8 +55,19 @@ type NewsItem = {
 // CONSTANTS
 // ======================================================
 
-const MIN_PAYOUT = 20;
+// Developer balansining 70% qismi payout qilinadi.
+const PAYOUT_SHARE = 0.7;
+
+// MIDEM ulushi: 30%
+const MIDEM_SHARE = 0.3;
+
+// Minimal payout: 20,000 MI Coins
+const MIN_PAYOUT_COINS = 20_000;
+
 const BALANCE_LOAD_DELAY = 1500;
+
+const formatCoins = (coins: number) =>
+  `${Math.floor(coins).toLocaleString("en-US")} MI Coins`;
 
 // ======================================================
 // COMPONENT
@@ -66,50 +75,40 @@ const BALANCE_LOAD_DELAY = 1500;
 
 export default function DeveloperDashboard() {
   const { user: clerkUser, isLoaded } = useUser();
-
   const { isLoaded: authLoaded, isSignedIn } = useAuth();
 
   // ====================================================
-  // BALANCE
+  // BALANCE — MI COINS ONLY
   // ====================================================
 
   const [availableBalance, setAvailableBalance] = useState<number | null>(null);
 
-  const [pendingBalance, setPendingBalance] = useState<number | null>(null);
-
-  const [totalEarnings, setTotalEarnings] = useState<number | null>(null);
-
-  const [loadingBalance, setLoadingBalance] = useState<boolean>(true);
+  const [loadingBalance, setLoadingBalance] = useState(true);
 
   // ====================================================
   // DEVELOPER DATA
   // ====================================================
 
   const [gamesCount, setGamesCount] = useState<number | null>(null);
-
   const [newsCount, setNewsCount] = useState<number | null>(null);
 
   const [latestGames, setLatestGames] = useState<GameItem[]>([]);
-
   const [latestNews, setLatestNews] = useState<NewsItem[]>([]);
 
-  const [loadingDeveloper, setLoadingDeveloper] = useState<boolean>(true);
+  const [loadingDeveloper, setLoadingDeveloper] = useState(true);
 
   // ====================================================
   // PAYOUT MODAL
   // ====================================================
 
-  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [isModalOpen, setIsModalOpen] = useState(false);
 
-  const [cardNumber, setCardNumber] = useState<string>("");
+  const [cardNumber, setCardNumber] = useState("");
+  const [cardholderName, setCardholderName] = useState("");
+  const [cardExpiry, setCardExpiry] = useState("");
+  const [country, setCountry] = useState("Uzbekistan");
 
-  const [cardholderName, setCardholderName] = useState<string>("");
-
-  const [cardExpiry, setCardExpiry] = useState<string>("");
-
-  const [country, setCountry] = useState<string>("Uzbekistan");
-
-  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [submitting, setSubmitting] = useState(false);
 
   // ====================================================
   // FEEDBACK
@@ -138,12 +137,6 @@ export default function DeveloperDashboard() {
       if (!response.ok) {
         const errorData = await response.json().catch(() => null);
 
-        console.error("BALANCE API ERROR:", {
-          status: response.status,
-          data: errorData,
-          clerkId: clerkUser.id,
-        });
-
         throw new Error(
           errorData?.error || `Balance API error: ${response.status}`,
         );
@@ -151,19 +144,12 @@ export default function DeveloperDashboard() {
 
       const data = await response.json();
 
-      setAvailableBalance(Number(data.balance ?? 0));
-
-      setPendingBalance(Number(data.pendingBalance ?? 0));
-
-      setTotalEarnings(Number(data.totalEarnings ?? 0));
+      // Faqat MI Coins balansini olamiz.
+      setAvailableBalance(Number(data.miCredits ?? 0));
     } catch (error) {
       console.error("Balance load error:", error);
 
       setAvailableBalance(0);
-
-      setPendingBalance(0);
-
-      setTotalEarnings(0);
     } finally {
       setLoadingBalance(false);
     }
@@ -191,12 +177,11 @@ export default function DeveloperDashboard() {
 
       if (!response.ok) {
         throw new Error(
-          data?.error || "Developer malumotlarini olishda xatolik",
+          data?.error || "Developer ma'lumotlarini olishda xatolik",
         );
       }
 
       setGamesCount(Number(data.gamesCount ?? 0));
-
       setNewsCount(Number(data.newsCount ?? 0));
 
       setLatestGames(Array.isArray(data.latestGames) ? data.latestGames : []);
@@ -206,11 +191,8 @@ export default function DeveloperDashboard() {
       console.error("Developer data load error:", error);
 
       setGamesCount(0);
-
       setNewsCount(0);
-
       setLatestGames([]);
-
       setLatestNews([]);
     } finally {
       setLoadingDeveloper(false);
@@ -220,38 +202,19 @@ export default function DeveloperDashboard() {
   // ====================================================
   // INITIAL BALANCE LOAD
   // ====================================================
-  //
-  // FLOW:
-  // Clerk user loaded
-  //        ↓
-  // Auth loaded
-  //        ↓
-  // Signed in
-  //        ↓
-  // 1.5 second wait
-  //        ↓
-  // Balance API
-  //        ↓
-  // Show balance
-  //
-  // ====================================================
 
   useEffect(() => {
     if (!isLoaded || !authLoaded || !isSignedIn || !clerkUser) {
       return;
     }
 
-    // User/auth tayyor bo'lganda ham darhol 0 ko'rsatmaymiz.
-    // Balance loading holatida qoladi.
     setLoadingBalance(true);
 
     const timer = window.setTimeout(() => {
       loadBalance();
     }, BALANCE_LOAD_DELAY);
 
-    return () => {
-      window.clearTimeout(timer);
-    };
+    return () => window.clearTimeout(timer);
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoaded, authLoaded, isSignedIn, clerkUser]);
@@ -267,21 +230,19 @@ export default function DeveloperDashboard() {
 
     const timer = window.setTimeout(() => {
       loadDeveloperData();
-    }, 1500);
+    }, BALANCE_LOAD_DELAY);
 
-    return () => {
-      window.clearTimeout(timer);
-    };
+    return () => window.clearTimeout(timer);
 
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoaded, authLoaded, isSignedIn, clerkUser]);
 
   // ====================================================
-  // CARD NUMBER FORMAT
+  // CARD NUMBER FORMAT — UP TO 20 DIGITS
   // ====================================================
 
   const formatCardNumber = (value: string) => {
-    const numbers = value.replace(/\D/g, "").slice(0, 16);
+    const numbers = value.replace(/\D/g, "").slice(0, 20);
 
     return numbers.replace(/(.{4})/g, "$1 ").trim();
   };
@@ -293,9 +254,7 @@ export default function DeveloperDashboard() {
   const formatExpiry = (value: string) => {
     const numbers = value.replace(/\D/g, "").slice(0, 4);
 
-    if (numbers.length <= 2) {
-      return numbers;
-    }
+    if (numbers.length <= 2) return numbers;
 
     return `${numbers.slice(0, 2)}/${numbers.slice(2)}`;
   };
@@ -307,19 +266,21 @@ export default function DeveloperDashboard() {
   const handlePayout = async () => {
     if (!clerkUser) return;
 
-    if (availableBalance === null || availableBalance < MIN_PAYOUT) {
+    if (availableBalance === null || availableBalance < MIN_PAYOUT_COINS) {
       setFeedback({
         type: "error",
-        message: `Minimal yechish summasi $${MIN_PAYOUT}.`,
+        message: `Minimal payout uchun ${MIN_PAYOUT_COINS.toLocaleString("en-US")} MI Coins kerak.`,
       });
 
       return;
     }
 
-    if (!cardNumber || cardNumber.replace(/\s/g, "").length < 16) {
+    const cleanCardNumber = cardNumber.replace(/\D/g, "");
+
+    if (cleanCardNumber.length !== 20) {
       setFeedback({
         type: "error",
-        message: "Karta raqamini toliq kiriting.",
+        message: "20 xonali karta raqamini to'liq kiriting.",
       });
 
       return;
@@ -334,10 +295,19 @@ export default function DeveloperDashboard() {
       return;
     }
 
-    if (!cardExpiry || cardExpiry.length !== 5) {
+    if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(cardExpiry)) {
       setFeedback({
         type: "error",
-        message: "Karta amal qilish muddatini togri kiriting.",
+        message: "Karta amal qilish muddatini MM/YY formatida kiriting.",
+      });
+
+      return;
+    }
+
+    if (!country.trim()) {
+      setFeedback({
+        type: "error",
+        message: "Davlat nomini kiriting.",
       });
 
       return;
@@ -345,46 +315,42 @@ export default function DeveloperDashboard() {
 
     try {
       setSubmitting(true);
-
       setFeedback(null);
 
       const response = await fetch("/api/payout/request", {
         method: "POST",
-
         headers: {
           "Content-Type": "application/json",
         },
-
         body: JSON.stringify({
-          cardNumber,
-          cardholderName,
+          cardNumber: cleanCardNumber,
+          cardholderName: cardholderName.trim(),
           cardExpiry,
-          country,
+          country: country.trim(),
         }),
       });
 
       const data = await response.json();
 
       if (!response.ok) {
-        throw new Error(data?.error || "Payout sorovini yuborishda xatolik");
+        throw new Error(
+          data?.error || data?.message || "Payout so'rovini yuborishda xatolik",
+        );
       }
 
       setFeedback({
         type: "success",
-        message: "Payout sorovi muvaffaqiyatli yuborildi.",
+        message: "Payout so'rovi muvaffaqiyatli yuborildi.",
       });
 
       setCardNumber("");
-
       setCardholderName("");
-
       setCardExpiry("");
 
       await loadBalance();
 
-      setTimeout(() => {
+      window.setTimeout(() => {
         setIsModalOpen(false);
-
         setFeedback(null);
       }, 1800);
     } catch (error: any) {
@@ -392,7 +358,7 @@ export default function DeveloperDashboard() {
 
       setFeedback({
         type: "error",
-        message: error?.message || "Payout sorovini yuborishda xatolik.",
+        message: error?.message || "Payout so'rovini yuborishda xatolik.",
       });
     } finally {
       setSubmitting(false);
@@ -407,13 +373,10 @@ export default function DeveloperDashboard() {
     switch (status) {
       case "approved":
         return "Active";
-
       case "requested":
         return "Review";
-
       case "rejected":
         return "Rejected";
-
       default:
         return status;
     }
@@ -427,13 +390,10 @@ export default function DeveloperDashboard() {
     switch (status) {
       case "approved":
         return "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20";
-
       case "requested":
         return "bg-amber-500/10 text-amber-500 border border-amber-500/20";
-
       case "rejected":
         return "bg-red-500/10 text-red-500 border border-red-500/20";
-
       default:
         return "bg-slate-500/10 text-slate-500 border border-slate-500/20";
     }
@@ -446,65 +406,38 @@ export default function DeveloperDashboard() {
   const stats = [
     {
       label: "Jami O'yinlar",
-
       value: loadingDeveloper ? "..." : `${gamesCount ?? 0} ta`,
-
-      change: "Siz yaratgan oyinlar",
-
+      change: "Siz yaratgan o'yinlar",
       icon: <Gamepad2 size={22} />,
-
       color: "from-blue-600 to-cyan-500",
-
       shadow: "shadow-blue-500/10",
-
       disabled: false,
     },
-
     {
       label: "Yangiliklar / Patchlar",
-
       value: loadingDeveloper ? "..." : `${newsCount ?? 0} ta`,
-
       change: "Siz yozgan yangiliklar",
-
       icon: <Newspaper size={22} />,
-
       color: "from-purple-600 to-indigo-500",
-
       shadow: "shadow-purple-500/10",
-
       disabled: false,
     },
-
     {
       label: "Yangi Izohlar",
-
       value: "Soon",
-
       change: "Tez orada",
-
       icon: <MessageSquare size={22} />,
-
       color: "from-emerald-600 to-teal-500",
-
       shadow: "shadow-emerald-500/10",
-
       disabled: true,
     },
-
     {
       label: "O'rtacha Reyting",
-
       value: "Soon",
-
       change: "Tez orada",
-
       icon: <Star size={22} />,
-
       color: "from-amber-500 to-orange-500",
-
       shadow: "shadow-amber-500/10",
-
       disabled: true,
     },
   ];
@@ -516,9 +449,7 @@ export default function DeveloperDashboard() {
   return (
     <div className="min-h-screen my-10 bg-slate-50 dark:bg-[#020617] text-slate-900 dark:text-white">
       <div className="max-w-[1600px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-        {/* ==================================================
-            HEADER
-        ================================================== */}
+        {/* HEADER */}
 
         <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5 mb-8">
           <div>
@@ -532,16 +463,18 @@ export default function DeveloperDashboard() {
           </div>
 
           <button
-            onClick={() => setIsModalOpen(true)}
+            onClick={() => {
+              setFeedback(null);
+              setIsModalOpen(true);
+            }}
             disabled={
               loadingBalance ||
               availableBalance === null ||
-              availableBalance < MIN_PAYOUT
+              availableBalance < MIN_PAYOUT_COINS
             }
             className={cn(
               "flex items-center justify-center gap-2 px-5 py-3 rounded-xl font-bold text-sm transition-all",
-
-              availableBalance !== null && availableBalance >= MIN_PAYOUT
+              availableBalance !== null && availableBalance >= MIN_PAYOUT_COINS
                 ? "bg-blue-600 hover:bg-blue-700 text-white shadow-lg shadow-blue-600/20 hover:-translate-y-0.5"
                 : "bg-slate-200 dark:bg-white/5 text-slate-400 cursor-not-allowed",
             )}
@@ -551,9 +484,7 @@ export default function DeveloperDashboard() {
           </button>
         </div>
 
-        {/* ==================================================
-            STATS
-        ================================================== */}
+        {/* STATS */}
 
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 mb-6">
           {stats.map((stat, index) => (
@@ -561,9 +492,7 @@ export default function DeveloperDashboard() {
               key={index}
               className={cn(
                 "group relative p-5 sm:p-6 bg-white dark:bg-slate-900/50 backdrop-blur-md rounded-2xl border border-slate-200 dark:border-white/5 shadow-sm transition-all duration-300 overflow-hidden",
-
                 stat.shadow,
-
                 stat.disabled
                   ? "opacity-40 grayscale cursor-not-allowed"
                   : "hover:shadow-xl hover:-translate-y-1",
@@ -615,120 +544,80 @@ export default function DeveloperDashboard() {
           ))}
         </div>
 
-        {/* ==================================================
-            PAYOUT WARNING
-        ================================================== */}
+        {/* MI COINS INFORMATION */}
 
-        <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300">
+        <div className="mb-6 p-4 sm:p-5 rounded-2xl bg-blue-500/10 border border-blue-500/20 text-blue-700 dark:text-blue-300">
           <div className="flex items-start gap-3">
-            <AlertCircle size={20} className="shrink-0 mt-0.5" />
-            <p className="text-xs sm:text-sm font-semibold leading-relaxed">
-              Mablag'larni xalqaro bank hisob raqamlariga (SWIFT/Visa Direct)
-              chiqarishda, global bank tranzitsiyalari va vositachi tranzit
-              banklarning o'zgarmas qattiq to'lovlari sababli, ayniqsa kichik
-              summalar (masalan, $20 yig'ilganda) yechilganda jami ushlanmalar
-              miqdori 34% dan 35% gacha yetadi va o'zingizga taxminan $11-$12
-              dollar yetib boradi. Pul yo'qotmaslik uchun balansda kamida $100,
-              $200 yoki $500 yig'ilganda yechishni qat'iy tavsiya etamiz!
-              Keyinchalik e'tirozlar qabul qilinmaydi.
-            </p>
+            <Coins size={20} className="shrink-0 mt-0.5" />
+
+            <div className="text-xs sm:text-sm leading-relaxed">
+              <p className="font-bold mb-1">MIDEM MI Coins Developer System</p>
+
+              <p>
+                100 MI Coins = $0.50 developer hisobida. Har bir o'yin
+                savdosidan 20% MIDEM komissiyasi olinadi va qolgan 80% developer
+                balansiga qo'shiladi. Payout vaqtida developer balansining{" "}
+                {Math.round(PAYOUT_SHARE * 100)}% qismi developerga to'lanadi,
+                qolgan {Math.round(MIDEM_SHARE * 100)}% MIDEM ulushi
+                hisoblanadi.
+              </p>
+            </div>
           </div>
         </div>
 
-        {/* ==================================================
-            BALANCE
-        ================================================== */}
+        {/* BALANCE — MI COINS ONLY */}
 
         <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-900 to-blue-950 rounded-2xl p-5 sm:p-6 lg:p-7 mb-6 text-white border border-white/5 shadow-xl">
           <div className="absolute -right-20 -top-20 w-64 h-64 rounded-full bg-blue-500/10 blur-3xl" />
-
           <div className="absolute -left-20 -bottom-20 w-64 h-64 rounded-full bg-purple-500/10 blur-3xl" />
 
-          <div className="relative grid grid-cols-1 md:grid-cols-3 gap-6">
-            {/* Available */}
-
-            <div>
-              <div className="flex items-center gap-2 text-slate-400 text-xs font-semibold">
-                <Wallet size={15} />
-                Mavjud balans
-              </div>
-
-              <div className="mt-2 text-3xl sm:text-4xl font-black">
-                {loadingBalance || availableBalance === null
-                  ? "..."
-                  : `$${availableBalance.toFixed(2)}`}
-              </div>
-
-              <p className="mt-1 text-xs text-slate-500">Yechib olish mumkin</p>
+          <div className="relative">
+            <div className="flex items-center gap-2 text-slate-400 text-xs font-semibold">
+              <Coins size={15} />
+              MI Coins balansingiz
             </div>
 
-            {/* Pending */}
+            <div className="mt-2 text-3xl sm:text-4xl font-black">
+              {loadingBalance || availableBalance === null
+                ? "..."
+                : formatCoins(availableBalance)}
+            </div>
 
-            <div>
-              <div className="flex items-center gap-2 text-slate-400 text-xs font-semibold">
-                <Clock size={15} />
-                Pending
-              </div>
+            <div className="mt-6 pt-5 border-t border-white/10">
+              <p className="text-xs text-slate-400">Minimal payout</p>
 
-              <div className="mt-2 text-3xl sm:text-4xl font-black">
-                {loadingBalance || pendingBalance === null
-                  ? "..."
-                  : `$${pendingBalance.toFixed(2)}`}
-              </div>
-
-              <p className="mt-1 text-xs text-slate-500">
-                Tasdiqlanishi kutilmoqda
+              <p className="mt-1 font-bold text-white">
+                {formatCoins(MIN_PAYOUT_COINS)}
               </p>
             </div>
 
-            {/* Total */}
-
-            <div>
-              <div className="flex items-center gap-2 text-slate-400 text-xs font-semibold">
-                <TrendingUp size={15} />
-                Jami daromad
-              </div>
-
-              <div className="mt-2 text-3xl sm:text-4xl font-black">
-                {loadingBalance || totalEarnings === null
-                  ? "..."
-                  : `$${totalEarnings.toFixed(2)}`}
-              </div>
-
-              <p className="mt-1 text-xs text-slate-500">Barcha vaqtlar</p>
+            <div className="mt-4 flex items-center gap-2 text-slate-500 text-xs">
+              {loadingBalance ? (
+                <>
+                  <Loader2 size={15} className="animate-spin" />
+                  Balans yuklanmoqda...
+                </>
+              ) : availableBalance !== null &&
+                availableBalance >= MIN_PAYOUT_COINS ? (
+                <>
+                  <CheckCircle2 size={15} className="text-emerald-400" />
+                  Payout uchun minimal balans mavjud
+                </>
+              ) : (
+                <>
+                  <Clock size={15} />
+                  Yana{" "}
+                  {formatCoins(
+                    Math.max(0, MIN_PAYOUT_COINS - (availableBalance ?? 0)),
+                  )}{" "}
+                  yig'ishingiz kerak
+                </>
+              )}
             </div>
-          </div>
-
-          {/* Payout info */}
-
-          <div className="relative mt-6 pt-5 border-t border-white/10 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="text-xs text-slate-400">
-              Minimal payout:{" "}
-              <span className="font-bold text-white">${MIN_PAYOUT}</span>
-            </div>
-
-            {loadingBalance || availableBalance === null ? (
-              <div className="flex items-center gap-2 text-slate-500 text-xs font-bold">
-                <Loader2 size={15} className="animate-spin" />
-                Balans yuklanmoqda...
-              </div>
-            ) : availableBalance >= MIN_PAYOUT ? (
-              <div className="flex items-center gap-2 text-emerald-400 text-xs font-bold">
-                <CheckCircle2 size={15} />
-                Payout mavjud
-              </div>
-            ) : (
-              <div className="flex items-center gap-2 text-slate-500 text-xs font-bold">
-                <Clock size={15} />
-                Yana ${(MIN_PAYOUT - availableBalance).toFixed(2)} kerak
-              </div>
-            )}
           </div>
         </div>
 
-        {/* ==================================================
-            GAMES + NEWS
-        ================================================== */}
+        {/* GAMES + NEWS */}
 
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 mb-6">
           {/* YOUR GAMES */}
@@ -739,13 +628,12 @@ export default function DeveloperDashboard() {
                 <h2 className="text-lg font-black">Sizning o'yinlaringiz</h2>
 
                 <p className="text-xs text-slate-400 mt-1">
-                  Oxirgi Joylangan o'yinlar
+                  Oxirgi joylangan o'yinlar
                 </p>
               </div>
 
               <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-blue-500/10 text-blue-500 text-xs font-bold">
                 <Gamepad2 size={14} />
-
                 {loadingDeveloper ? "..." : (gamesCount ?? 0)}
               </div>
             </div>
@@ -769,11 +657,11 @@ export default function DeveloperDashboard() {
                 </div>
 
                 <p className="mt-4 text-sm font-bold text-slate-400">
-                  Hali oyinlaringiz yoq
+                  Hali o'yinlaringiz yo'q
                 </p>
 
                 <p className="mt-1 text-xs text-slate-500">
-                  Birinchi oyiningizni yarating.
+                  Birinchi o'yiningizni yarating.
                 </p>
               </div>
             ) : (
@@ -855,7 +743,6 @@ export default function DeveloperDashboard() {
 
               <div className="flex items-center gap-2 px-3 py-1.5 rounded-lg bg-purple-500/10 text-purple-500 text-xs font-bold">
                 <Newspaper size={14} />
-
                 {loadingDeveloper ? "..." : (newsCount ?? 0)}
               </div>
             </div>
@@ -879,7 +766,7 @@ export default function DeveloperDashboard() {
                 </div>
 
                 <p className="mt-4 text-sm font-bold text-slate-400">
-                  Hali yangiliklaringiz yoq
+                  Hali yangiliklaringiz yo'q
                 </p>
 
                 <p className="mt-1 text-xs text-slate-500">
@@ -942,9 +829,7 @@ export default function DeveloperDashboard() {
           </div>
         </div>
 
-        {/* ==================================================
-            COMMENTS — SOON
-        ================================================== */}
+        {/* COMMENTS — SOON */}
 
         <div className="relative overflow-hidden bg-white dark:bg-slate-900/50 rounded-2xl border border-slate-200 dark:border-white/5 p-5 sm:p-6 mb-6">
           <div className="absolute inset-0 backdrop-blur-[3px] bg-white/20 dark:bg-slate-950/20 z-10" />
@@ -953,12 +838,11 @@ export default function DeveloperDashboard() {
             <div className="px-5 py-3 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-white/10 shadow-xl backdrop-blur-md">
               <div className="flex items-center gap-2">
                 <Clock size={16} className="text-blue-500" />
-
                 <span className="text-sm font-black">Comments — Soon</span>
               </div>
 
               <p className="text-[10px] text-slate-400 mt-1 text-center">
-                Hozircha comments bolimi mavjud emas
+                Hozircha comments bo'limi mavjud emas
               </p>
             </div>
           </div>
@@ -967,9 +851,8 @@ export default function DeveloperDashboard() {
             <div className="flex items-center justify-between mb-5">
               <div>
                 <h2 className="text-lg font-black">Jonli sharhlar</h2>
-
                 <p className="text-xs text-slate-400 mt-1">
-                  Oyinlaringizga yozilgan izohlar
+                  O'yinlaringizga yozilgan izohlar
                 </p>
               </div>
 
@@ -987,9 +870,7 @@ export default function DeveloperDashboard() {
           </div>
         </div>
 
-        {/* ==================================================
-            RATING — SOON
-        ================================================== */}
+        {/* RATING — SOON */}
 
         <div className="relative overflow-hidden bg-white dark:bg-slate-900/50 rounded-2xl border border-slate-200 dark:border-white/5 p-5 sm:p-6">
           <div className="absolute inset-0 backdrop-blur-[3px] bg-white/20 dark:bg-slate-950/20 z-10" />
@@ -998,12 +879,11 @@ export default function DeveloperDashboard() {
             <div className="px-5 py-3 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-slate-200 dark:border-white/10 shadow-xl backdrop-blur-md">
               <div className="flex items-center gap-2">
                 <Star size={16} className="text-amber-500" />
-
                 <span className="text-sm font-black">Rating — Soon</span>
               </div>
 
               <p className="text-[10px] text-slate-400 mt-1 text-center">
-                Hozircha rating bolimi mavjud emas
+                Hozircha rating bo'limi mavjud emas
               </p>
             </div>
           </div>
@@ -1016,7 +896,6 @@ export default function DeveloperDashboard() {
 
               <div>
                 <p className="text-xs text-slate-400">O'rtacha reyting</p>
-
                 <p className="text-2xl font-black">4.8</p>
               </div>
             </div>
@@ -1030,7 +909,7 @@ export default function DeveloperDashboard() {
 
       {isModalOpen && (
         <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
-          {/* Backdrop */}
+          {/* BACKDROP */}
 
           <button
             type="button"
@@ -1038,24 +917,23 @@ export default function DeveloperDashboard() {
             onClick={() => {
               if (!submitting) {
                 setIsModalOpen(false);
-
                 setFeedback(null);
               }
             }}
             className="absolute inset-0 bg-black/60 backdrop-blur-sm cursor-default"
           />
 
-          {/* Modal */}
+          {/* MODAL */}
 
           <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
-            {/* Header */}
+            {/* HEADER */}
 
             <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-white/10">
               <div>
-                <h2 className="text-lg font-black">Payout</h2>
+                <h2 className="text-lg font-black">MI Coins Payout</h2>
 
                 <p className="text-xs text-slate-400 mt-1">
-                  Mablag'ni kartangizga yechib oling.
+                  Mablag'ingizni kartangizga chiqarish uchun so'rov yuboring.
                 </p>
               </div>
 
@@ -1064,7 +942,6 @@ export default function DeveloperDashboard() {
                 onClick={() => {
                   if (!submitting) {
                     setIsModalOpen(false);
-
                     setFeedback(null);
                   }
                 }}
@@ -1074,30 +951,41 @@ export default function DeveloperDashboard() {
               </button>
             </div>
 
-            {/* Body */}
+            {/* BODY */}
 
             <div className="p-5 space-y-4">
-              {/* Balance */}
+              {/* BALANCE */}
 
               <div className="p-4 rounded-xl bg-blue-500/10 border border-blue-500/20">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                    Yechiladigan summa
+                    Mavjud MI Coins
                   </span>
 
                   <span className="text-lg font-black text-blue-500">
                     {availableBalance === null
                       ? "..."
-                      : `$${availableBalance.toFixed(2)}`}
+                      : formatCoins(availableBalance)}
+                  </span>
+                </div>
+
+                <div className="mt-3 pt-3 border-t border-blue-500/20 text-xs text-slate-500 dark:text-slate-400">
+                  Payout taqsimoti:{" "}
+                  <span className="font-bold text-blue-500">
+                    {Math.round(PAYOUT_SHARE * 100)}% developerga
+                  </span>
+                  {" / "}
+                  <span className="font-bold">
+                    {Math.round(MIDEM_SHARE * 100)}% MIDEMga
                   </span>
                 </div>
               </div>
 
-              {/* Card Number */}
+              {/* CARD NUMBER */}
 
               <div>
                 <label className="block text-xs font-bold mb-2">
-                  Karta raqami
+                  Karta raqami (20 xonali)
                 </label>
 
                 <div className="relative">
@@ -1108,17 +996,24 @@ export default function DeveloperDashboard() {
 
                   <input
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="cc-number"
+                    maxLength={24}
                     value={cardNumber}
                     onChange={(event) =>
                       setCardNumber(formatCardNumber(event.target.value))
                     }
-                    placeholder="8600 0000 0000 0000"
+                    placeholder="0000 0000 0000 0000 0000"
                     className="w-full h-11 pl-10 pr-3 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 outline-none focus:border-blue-500 transition-colors text-sm"
                   />
                 </div>
+
+                <p className="text-[10px] text-slate-400 mt-1">
+                  {cardNumber.replace(/\D/g, "").length}/20 raqam
+                </p>
               </div>
 
-              {/* Cardholder */}
+              {/* CARDHOLDER */}
 
               <div>
                 <label className="block text-xs font-bold mb-2">
@@ -1127,6 +1022,7 @@ export default function DeveloperDashboard() {
 
                 <input
                   type="text"
+                  autoComplete="cc-name"
                   value={cardholderName}
                   onChange={(event) => setCardholderName(event.target.value)}
                   placeholder="CARDHOLDER NAME"
@@ -1134,7 +1030,7 @@ export default function DeveloperDashboard() {
                 />
               </div>
 
-              {/* Expiry + Country */}
+              {/* EXPIRY + COUNTRY */}
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
@@ -1144,11 +1040,14 @@ export default function DeveloperDashboard() {
 
                   <input
                     type="text"
+                    inputMode="numeric"
+                    autoComplete="cc-exp"
                     value={cardExpiry}
                     onChange={(event) =>
                       setCardExpiry(formatExpiry(event.target.value))
                     }
                     placeholder="MM/YY"
+                    maxLength={5}
                     className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 outline-none focus:border-blue-500 transition-colors text-sm"
                   />
                 </div>
@@ -1162,18 +1061,18 @@ export default function DeveloperDashboard() {
                     type="text"
                     value={country}
                     onChange={(event) => setCountry(event.target.value)}
+                    placeholder="Uzbekistan"
                     className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 outline-none focus:border-blue-500 transition-colors text-sm"
                   />
                 </div>
               </div>
 
-              {/* Feedback */}
+              {/* FEEDBACK */}
 
               {feedback && (
                 <div
                   className={cn(
                     "flex items-start gap-3 p-3 rounded-xl text-xs font-semibold",
-
                     feedback.type === "success"
                       ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
                       : "bg-red-500/10 text-red-500 border border-red-500/20",
@@ -1189,7 +1088,7 @@ export default function DeveloperDashboard() {
                 </div>
               )}
 
-              {/* Submit */}
+              {/* SUBMIT */}
 
               <button
                 type="button"
@@ -1198,7 +1097,7 @@ export default function DeveloperDashboard() {
                   submitting ||
                   loadingBalance ||
                   availableBalance === null ||
-                  availableBalance < MIN_PAYOUT
+                  availableBalance < MIN_PAYOUT_COINS
                 }
                 className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center justify-center gap-2 transition-all"
               >
@@ -1210,14 +1109,16 @@ export default function DeveloperDashboard() {
                 ) : (
                   <>
                     <Wallet size={17} />
-                    Payout sorovini yuborish
+                    Payout so'rovini yuborish
                   </>
                 )}
               </button>
 
               <p className="text-[10px] leading-relaxed text-center text-slate-400">
-                Payout sorovi yuborilgandan so'ng mablag' tekshiruvdan
-                o'tkaziladi.
+                Payout vaqtida balansingizning {Math.round(PAYOUT_SHARE * 100)}%
+                qismi sizga to'lanadi,
+                {` ${Math.round(MIDEM_SHARE * 100)}%`} MIDEM ulushi hisoblanadi.
+                So'rov yuborilgandan so'ng mablag' tekshiruvdan o'tkaziladi.
               </p>
             </div>
           </div>

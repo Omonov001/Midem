@@ -156,7 +156,7 @@ export default function MyNewsPage() {
         <div className="min-w-0">
           <h1 className="text-3xl font-black tracking-tight text-slate-900 dark:text-white flex items-center gap-2">
             <Newspaper className="text-blue-600 shrink-0" size={28} />
-            <span className="truncate">Yangiliklarim</span>
+            <span className="truncate">Yangiliklar</span>
           </h1>
 
           <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
