@@ -1,71 +1,89 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
+import { auth } from "@clerk/nextjs/server";
 import { connectToDatabase } from "@/lib/mongoose";
+import User from "@/models/user.model";
 import Game from "@/models/game.model";
 import { News } from "@/models/new.model";
 import { NextResponse } from "next/server";
 
 export async function PATCH(req: Request) {
   try {
+    // 1. Authentication
+    const { userId } = await auth();
+
+    if (!userId) {
+      return NextResponse.json(
+        { success: false, message: "Unauthorized" },
+        { status: 401 },
+      );
+    }
+
     await connectToDatabase();
 
-    // Body'dan ma'lumotlarni olamiz
+    // 2. Database role check
+    const user = await User.findOne({ clerkId: userId }).select(
+      "role isBanned",
+    );
+
+    if (!user || user.isBanned) {
+      return NextResponse.json(
+        { success: false, message: "Access denied" },
+        { status: 403 },
+      );
+    }
+
+    // 3. Only Admin and Owner
+    if (!["admin", "owner"].includes(user.role)) {
+      return NextResponse.json(
+        { success: false, message: "Permission denied" },
+        { status: 403 },
+      );
+    }
+
+    // 4. Validate request body
     const { targetId, targetType, action } = await req.json();
 
-    // ID yoki kerakli parametrlar kelmagan bo'lsa tekshiramiz
-    if (!targetId || !action) {
+    if (
+      !targetId ||
+      !["games", "news"].includes(targetType) ||
+      !["approve", "reject"].includes(action)
+    ) {
       return NextResponse.json(
-        { success: false, message: "Ma'lumotlar to'liq emas" },
+        { success: false, message: "Invalid request data" },
         { status: 400 },
       );
     }
 
     const newStatus = action === "approve" ? "approved" : "rejected";
 
-    if (targetType === "games") {
-      const updatedGame = await Game.findByIdAndUpdate(
-        targetId,
-        { request: newStatus },
-        { new: true },
-      );
+    // 5. Update target
+    const Model = targetType === "games" ? Game : News;
 
-      if (!updatedGame) {
-        return NextResponse.json(
-          { success: false, message: "O'yin topilmadi" },
-          { status: 404 },
-        );
-      }
-    }
-    // 💥 2. Yangiliklar (News) uchun shartni qo'shamiz
-    else if (targetType === "news") {
-      const updatedNews = await News.findByIdAndUpdate(
-        targetId,
-        { request: newStatus },
-        { new: true },
-      );
+    const updated = await Model.findByIdAndUpdate(
+      targetId,
+      { $set: { request: newStatus } },
+      { new: true, runValidators: true },
+    );
 
-      if (!updatedNews) {
-        return NextResponse.json(
-          { success: false, message: "Yangilik topilmadi" },
-          { status: 404 },
-        );
-      }
+    if (!updated) {
+      return NextResponse.json(
+        {
+          success: false,
+          message:
+            targetType === "games" ? "O'yin topilmadi" : "Yangilik topilmadi",
+        },
+        { status: 404 },
+      );
     }
 
     return NextResponse.json({
       success: true,
-      message: `So'rov muvaffaqiyatli ${
-        action === "approve"
-          ? "tasdiqlandi (approved)"
-          : "rad etildi (rejected)"
-      }!`,
+      message: `So'rov ${action === "approve" ? "tasdiqlandi" : "rad etildi"}!`,
     });
-  } catch (error: any) {
+  } catch (error) {
     console.error("Action Request Error:", error);
+
     return NextResponse.json(
-      {
-        success: false,
-        message: error.message || "Serverda xatolik yuz berdi",
-      },
+      { success: false, message: "Serverda xatolik yuz berdi" },
       { status: 500 },
     );
   }

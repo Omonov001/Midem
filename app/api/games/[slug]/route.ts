@@ -1,12 +1,11 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
+import { auth } from "@clerk/nextjs/server";
 import { connectToDatabase } from "@/lib/mongoose";
 import Game from "@/models/game.model";
 import User from "@/models/user.model";
 import { NextResponse } from "next/server";
-import { currentUser } from "@clerk/nextjs/server";
 import { S3Client, DeleteObjectCommand } from "@aws-sdk/client-s3";
 
-// 🛠️ Cloudflare R2 Client
 const r2Client = new S3Client({
   region: "auto",
   endpoint: process.env.R2_ENDPOINT,
@@ -16,6 +15,34 @@ const r2Client = new S3Client({
     secretAccessKey: process.env.R2_SECRET_ACCESS_KEY || "",
   },
 });
+
+type RouteParams = {
+  params: Promise<{ slug: string }> | { slug: string };
+};
+
+async function getActor() {
+  const { userId } = await auth();
+
+  if (!userId) return null;
+
+  await connectToDatabase();
+
+  const user = await User.findOne({ clerkId: userId })
+    .select("_id role isBanned")
+    .lean();
+
+  if (!user || user.isBanned) return null;
+
+  return user;
+}
+
+function canManageGame(actor: any, game: any) {
+  if (actor.role === "owner") return true;
+
+  return (
+    actor.role === "developer" && String(game.developerId) === String(actor._id)
+  );
+}
 
 function extractR2Key(fileUrlOrKey: string): string {
   if (!fileUrlOrKey || typeof fileUrlOrKey !== "string") return "";
@@ -27,24 +54,27 @@ function extractR2Key(fileUrlOrKey: string): string {
       const parsedUrl = new URL(key);
       key = parsedUrl.pathname;
     } catch {
-      // ignore
+      return "";
     }
   }
 
   key = key.replace(/^\/+/, "");
 
-  return decodeURIComponent(key);
+  try {
+    return decodeURIComponent(key);
+  } catch {
+    return "";
+  }
 }
 
 async function deleteFromR2(fileKey: string) {
   const key = extractR2Key(fileKey);
-  if (!key) return;
+
+  if (!key || key.includes("..")) return;
 
   const targetBucket = key.startsWith("images/")
     ? "midem-assets"
     : "midem-games";
-
-  console.log(`[R2 REQ]: Bucket: "${targetBucket}" | Key: "${key}"`);
 
   try {
     await r2Client.send(
@@ -53,25 +83,19 @@ async function deleteFromR2(fileKey: string) {
         Key: key,
       }),
     );
-    console.log(
-      `✅ [R2 OK]: Muvaffaqiyatli o'chirildi ("${targetBucket}") -> "${key}"`,
-    );
-  } catch (err) {
-    console.error(`❌ [R2 ERROR]: O'chirishda xatolik ("${key}"):`, err);
+  } catch (error) {
+    console.error("R2 delete error:", error);
   }
 }
 
-// 🟢 GET METODI
-export async function GET(
-  request: Request,
-  { params }: { params: Promise<{ slug: string }> | { slug: string } },
-) {
+// GET — public approved games, private games only for authorized users
+export async function GET(request: Request, { params }: RouteParams) {
   try {
     await connectToDatabase();
-    const resolvedParams = await params;
-    const slug = resolvedParams.slug;
 
-    const game = await Game.findOne({ slug: slug })
+    const { slug } = await params;
+
+    const game = await Game.findOne({ slug })
       .populate({
         path: "developerId",
         model: User,
@@ -83,91 +107,176 @@ export async function GET(
       return NextResponse.json({ error: "Topilmadi" }, { status: 404 });
     }
 
-    // Foydalanuvchi ushbu o'yinni sotib olganini tekshiramiz
     let userHasBought = false;
+    let canViewPrivate = false;
 
-    const clerkUser = await currentUser();
-    if (clerkUser) {
-      const dbUser = await User.findOne({ clerkId: clerkUser.id })
-        .select("purchasedGames")
+    const { userId } = await auth();
+
+    if (userId) {
+      const dbUser = await User.findOne({ clerkId: userId })
+        .select("_id role isBanned purchasedGames")
         .lean();
 
-      if (dbUser) {
-        userHasBought =
-          (dbUser as any).purchasedGames?.some(
-            (id: any) => id.toString() === (game as any)._id.toString(),
-          ) || false;
+      if (dbUser && !dbUser.isBanned) {
+        const developerId =
+          typeof game.developerId === "object" && game.developerId !== null
+            ? (game.developerId as any)._id
+            : game.developerId;
+
+        canViewPrivate =
+          dbUser.role === "owner" ||
+          dbUser.role === "admin" ||
+          (dbUser.role === "developer" &&
+            String(developerId) === String(dbUser._id));
+
+        userHasBought = (dbUser.purchasedGames || []).some(
+          (id: any) => String(id) === String(game._id),
+        );
       }
+    }
+
+    const isPublic =
+      game.request === "approved" && game.visibility === "public";
+
+    if (!isPublic && !canViewPrivate) {
+      return NextResponse.json({ error: "O'yin topilmadi" }, { status: 404 });
     }
 
     return NextResponse.json({ ...game, userHasBought });
   } catch (error) {
     console.error("GET Game Error:", error);
+
     return NextResponse.json({ error: "Server xatosi" }, { status: 500 });
   }
 }
 
-// 🟡 PUT METODI
-export async function PUT(
-  request: Request,
-  { params }: { params: Promise<{ slug: string }> | { slug: string } },
-) {
+// PUT — Developer faqat o'z Game'ini, Owner istalgan Game'ni
+export async function PUT(request: Request, { params }: RouteParams) {
   try {
-    await connectToDatabase();
-    const resolvedParams = await params;
-    const slug = resolvedParams.slug;
+    const actor = await getActor();
+
+    if (!actor) {
+      return NextResponse.json({ error: "Ruxsat yo'q" }, { status: 403 });
+    }
+
+    if (!["developer", "owner"].includes(actor.role)) {
+      return NextResponse.json(
+        { error: "Faqat Developer yoki Owner ruxsatiga ega" },
+        { status: 403 },
+      );
+    }
+
+    const { slug } = await params;
+    const game = await Game.findOne({ slug });
+
+    if (!game) {
+      return NextResponse.json({ error: "O'yin topilmadi" }, { status: 404 });
+    }
+
+    if (!canManageGame(actor, game)) {
+      return NextResponse.json(
+        { error: "Bu o'yinni tahrirlashga ruxsatingiz yo'q" },
+        { status: 403 },
+      );
+    }
+
     const body = await request.json();
 
-    const updatedData = {
-      ...body,
-      request: "requested",
-    };
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return NextResponse.json(
+        { error: "Noto'g'ri ma'lumot" },
+        { status: 400 },
+      );
+    }
+
+    // Client server-owned maydonlarni o'zgartira olmaydi
+    const {
+      _id,
+      id,
+      developerId,
+      request: ignoredRequest,
+      gameDownloads,
+      createdAt,
+      updatedAt,
+      __v,
+      ...safeData
+    } = body;
+
+    // Slug va egasi o'zgarmaydi
+    delete safeData.slug;
 
     const updatedGame = await Game.findOneAndUpdate(
-      { slug: slug },
-      { $set: updatedData },
-      { new: true, runValidators: true },
+      { _id: game._id },
+      {
+        $set: {
+          ...safeData,
+          request: "requested",
+        },
+      },
+      {
+        new: true,
+        runValidators: true,
+      },
     );
 
     if (!updatedGame) {
       return NextResponse.json(
-        { error: "O'yin topilmadi va yangilanmadi" },
+        { error: "O'yin yangilanmadi" },
         { status: 404 },
       );
     }
 
     return NextResponse.json({
-      message: "O'yin muvaffaqiyatli yangilandi va tekshiruvga yuborildi",
+      message: "O'yin yangilandi va tekshiruvga yuborildi",
       game: updatedGame,
     });
   } catch (error) {
     console.error("PUT Game Error:", error);
+
     return NextResponse.json(
-      { error: "O'yinni saqlashda server xatosi yuz berdi" },
+      { error: "O'yinni saqlashda server xatosi" },
       { status: 500 },
     );
   }
 }
 
-// 🔴 DELETE METODI
-export async function DELETE(
-  request: Request,
-  { params }: { params: Promise<{ slug: string }> | { slug: string } },
-) {
+// DELETE — Developer faqat o'z Game'ini, Owner istalgan Game'ni
+export async function DELETE(request: Request, { params }: RouteParams) {
   try {
-    await connectToDatabase();
-    const resolvedParams = await params;
-    const slug = resolvedParams.slug;
+    const actor = await getActor();
 
-    const body = await request.json();
-    const { confirmTitle } = body;
+    if (!actor) {
+      return NextResponse.json({ error: "Ruxsat yo'q" }, { status: 403 });
+    }
 
+    if (!["developer", "owner"].includes(actor.role)) {
+      return NextResponse.json(
+        { error: "Faqat Developer yoki Owner o'chira oladi" },
+        { status: 403 },
+      );
+    }
+
+    const { slug } = await params;
     const game = await Game.findOne({ slug });
 
     if (!game) {
+      return NextResponse.json({ error: "O'yin topilmadi" }, { status: 404 });
+    }
+
+    if (!canManageGame(actor, game)) {
       return NextResponse.json(
-        { error: "O'yin bazadan topilmadi!" },
-        { status: 404 },
+        { error: "Bu o'yinni o'chirishga ruxsatingiz yo'q" },
+        { status: 403 },
+      );
+    }
+
+    const body = await request.json();
+    const confirmTitle = body?.confirmTitle;
+
+    if (typeof confirmTitle !== "string") {
+      return NextResponse.json(
+        { error: "Tasdiqlash nomi noto'g'ri" },
+        { status: 400 },
       );
     }
 
@@ -181,7 +290,7 @@ export async function DELETE(
 
     if (!titles.includes(confirmTitle)) {
       return NextResponse.json(
-        { error: "Kiritilgan o'yin nomi mos kelmadi. O'chirish rad etildi!" },
+        { error: "O'yin nomi mos kelmadi" },
         { status: 400 },
       );
     }
@@ -190,19 +299,18 @@ export async function DELETE(
 
     if (game.langData) {
       const langs = ["uz", "ru", "en", "tr"] as const;
-      langs.forEach((langKey) => {
-        const langObj = game.langData[langKey];
-        if (langObj) {
-          if (langObj.iconPreview) {
-            rawKeysToDelete.push(langObj.iconPreview);
-          }
-          if (Array.isArray(langObj.screenshotPreviews)) {
-            langObj.screenshotPreviews.forEach((img: string) => {
-              if (img) rawKeysToDelete.push(img);
-            });
-          }
+
+      for (const lang of langs) {
+        const langObj = game.langData[lang];
+
+        if (langObj?.iconPreview) {
+          rawKeysToDelete.push(langObj.iconPreview);
         }
-      });
+
+        if (Array.isArray(langObj?.screenshotPreviews)) {
+          rawKeysToDelete.push(...langObj.screenshotPreviews);
+        }
+      }
     }
 
     if (game.osDetails) {
@@ -218,29 +326,23 @@ export async function DELETE(
       });
     }
 
-    const uniqueKeys = Array.from(new Set(rawKeysToDelete)).filter(Boolean);
-
-    console.log("========================================");
-    console.log(
-      `[DELETE PROCESS]: Topilgan fayllar soni: ${uniqueKeys.length}`,
+    const uniqueKeys = [...new Set(rawKeysToDelete)].filter(
+      (key): key is string => typeof key === "string" && Boolean(key),
     );
-    console.log("Fayllar ro'yxati:", uniqueKeys);
-    console.log("========================================");
 
-    if (uniqueKeys.length > 0) {
-      await Promise.all(uniqueKeys.map((file) => deleteFromR2(file)));
-    }
+    await Promise.all(uniqueKeys.map(deleteFromR2));
 
     await Game.deleteOne({ _id: game._id });
 
-    return NextResponse.json(
-      { message: "O'yin va barcha bog'liq fayllar muvaffaqiyatli o'chirildi!" },
-      { status: 200 },
-    );
-  } catch (error: any) {
+    return NextResponse.json({
+      success: true,
+      message: "O'yin o'chirildi",
+    });
+  } catch (error) {
     console.error("DELETE Game Error:", error);
+
     return NextResponse.json(
-      { error: error.message || "Serverda xatolik yuz berdi" },
+      { error: "Serverda xatolik yuz berdi" },
       { status: 500 },
     );
   }

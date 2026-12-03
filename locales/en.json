@@ -131,10 +131,11 @@
   "level": "Your level",
   "rank": "Pro Gamer",
   "stats": {
-    "balance": "Total spent",
+    "balance": "Total Spent",
+    "miCoins": "MI Coins",
     "games": "Games",
     "achievements": "Achievements",
-    "playtime": "Play time"
+    "playtime": "Playtime"
   },
   "activity": "Recent activity",
   "continue": "Continue",

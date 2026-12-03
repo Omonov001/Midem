@@ -1,16 +1,109 @@
 import { NextResponse } from "next/server";
 import { PutObjectCommand, DeleteObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
-import { r2 } from "@/lib/r2";
-import { currentUser } from "@clerk/nextjs/server";
+import { auth } from "@clerk/nextjs/server";
 import crypto from "crypto";
+
+import { r2 } from "@/lib/r2";
+import { connectToDatabase } from "@/lib/mongoose";
+import User from "@/models/user.model";
 
 // ============================================================
 // LIMITS
 // ============================================================
 
-const MAX_GAME_SIZE = 5 * 1024 * 1024 * 1024; // 5 GB
-const MAX_IMAGE_SIZE = 20 * 1024 * 1024; // 20 MB
+const MAX_GAME_SIZE = 5 * 1024 * 1024 * 1024;
+const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
+
+const ALLOWED_ROLES = ["developer", "admin", "owner"];
+
+const ALLOWED_IMAGE_TYPES = [
+  "image/jpeg",
+  "image/png",
+  "image/webp",
+  "image/gif",
+  "image/avif",
+];
+
+const ALLOWED_GAME_EXTENSIONS = [
+  ".zip",
+  ".rar",
+  ".7z",
+  ".tar",
+  ".gz",
+  ".tgz",
+  ".exe",
+  ".msi",
+  ".apk",
+  ".aab",
+  ".dmg",
+  ".pkg",
+  ".deb",
+  ".rpm",
+  ".appimage",
+  ".ipa",
+  ".bin",
+  ".sh",
+  ".x86_64",
+];
+
+// ============================================================
+// AUTHORIZATION
+// ============================================================
+
+async function getAuthorizedUser() {
+  const { userId } = await auth();
+
+  if (!userId) {
+    return {
+      error: NextResponse.json(
+        { error: "Tizimga kirmagansiz!" },
+        { status: 401 },
+      ),
+    };
+  }
+
+  await connectToDatabase();
+
+  const mongoUser = await User.findOne({
+    clerkId: userId,
+  });
+
+  if (!mongoUser) {
+    return {
+      error: NextResponse.json(
+        { error: "Foydalanuvchi topilmadi!" },
+        { status: 404 },
+      ),
+    };
+  }
+
+  if (!ALLOWED_ROLES.includes(mongoUser.role)) {
+    return {
+      error: NextResponse.json(
+        { error: "Fayl yuklash uchun ruxsatingiz yo'q!" },
+        { status: 403 },
+      ),
+    };
+  }
+
+  return { mongoUser };
+}
+
+// ============================================================
+// HELPERS
+// ============================================================
+
+function sanitizeFileName(value: string) {
+  const normalized = value.replace(/\\/g, "/");
+  const baseName = normalized.split("/").pop() || "";
+
+  return baseName
+    .normalize("NFKC")
+    .replace(/[^\p{L}\p{N}._()-]/gu, "_")
+    .replace(/^\.+/, "")
+    .slice(0, 150);
+}
 
 // ============================================================
 // POST /api/upload
@@ -18,89 +111,103 @@ const MAX_IMAGE_SIZE = 20 * 1024 * 1024; // 20 MB
 
 export async function POST(req: Request) {
   try {
-    const { fileName, fileType, fileSize } = await req.json();
+    const authResult = await getAuthorizedUser();
 
-    if (!fileName || !fileType) {
+    if (authResult.error) {
+      return authResult.error;
+    }
+
+    const { mongoUser } = authResult;
+
+    const body = await req.json();
+
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
       return NextResponse.json(
-        { error: "Fayl nomi va turi ko'rsatilmagan" },
+        { error: "Fayl ma'lumotlari noto'g'ri!" },
         { status: 400 },
       );
     }
 
-    // ========================================================
-    // FILE SIZE CHECK
-    // ========================================================
+    const { fileName, fileType, fileSize } = body;
 
-    if (typeof fileSize !== "number" || fileSize <= 0) {
+    if (
+      typeof fileName !== "string" ||
+      typeof fileType !== "string" ||
+      typeof fileSize !== "number" ||
+      !Number.isSafeInteger(fileSize) ||
+      fileSize <= 0
+    ) {
       return NextResponse.json(
-        { error: "Fayl hajmi noto'g'ri ko'rsatilgan" },
+        { error: "Fayl ma'lumotlari noto'g'ri!" },
         { status: 400 },
       );
     }
 
-    const isImage = fileType.startsWith("image/");
+    const safeFileName = sanitizeFileName(fileName);
+    const safeFileType = fileType.toLowerCase().trim();
 
-    // ========================================================
-    // IMAGE LIMIT — 20 MB
-    // ========================================================
+    if (!safeFileName || !safeFileType || safeFileType.length > 150) {
+      return NextResponse.json(
+        { error: "Fayl nomi yoki turi noto'g'ri!" },
+        { status: 400 },
+      );
+    }
+
+    const isImage = ALLOWED_IMAGE_TYPES.includes(safeFileType);
+
+    if (safeFileType.startsWith("image/") && !isImage) {
+      return NextResponse.json(
+        { error: "Bu rasm formati qo'llab-quvvatlanmaydi!" },
+        { status: 415 },
+      );
+    }
 
     if (isImage && fileSize > MAX_IMAGE_SIZE) {
       return NextResponse.json(
-        { error: "Rasm maksimal 20 MB bo'lishi mumkin" },
+        { error: "Rasm maksimal 20 MB bo'lishi mumkin!" },
         { status: 413 },
       );
     }
-
-    // ========================================================
-    // GAME LIMIT — 5 GB
-    // ========================================================
 
     if (!isImage && fileSize > MAX_GAME_SIZE) {
       return NextResponse.json(
-        { error: "Game maksimal 5 GB bo'lishi mumkin" },
+        { error: "Game maksimal 5 GB bo'lishi mumkin!" },
         { status: 413 },
       );
     }
 
-    // ========================================================
-    // BUCKET
-    // ========================================================
+    if (!isImage) {
+      const extension = safeFileName
+        .slice(safeFileName.lastIndexOf("."))
+        .toLowerCase();
+
+      if (!ALLOWED_GAME_EXTENSIONS.includes(extension)) {
+        return NextResponse.json(
+          { error: "Bu fayl formati qo'llab-quvvatlanmaydi!" },
+          { status: 415 },
+        );
+      }
+    }
 
     const bucketName = isImage ? "midem-assets" : "midem-games";
+
     const folderPath = isImage ? "images" : "games";
 
-    // ========================================================
-    // UNIQUE FILE ID
-    // ========================================================
-
-    const uniqueId = crypto.randomUUID();
-
-    const fileKey = `${folderPath}/${uniqueId}-${fileName}`;
-
-    // ========================================================
-    // R2 COMMAND
-    // ========================================================
+    const fileKey = `${folderPath}/${mongoUser._id}/${crypto.randomUUID()}-${safeFileName}`;
 
     const command = new PutObjectCommand({
       Bucket: bucketName,
       Key: fileKey,
-      ContentType: fileType,
+      ContentType: safeFileType,
       ContentLength: fileSize,
     });
-
-    // ========================================================
-    // SIGNED URL
-    // ========================================================
 
     const uploadUrl = await getSignedUrl(r2, command, {
       expiresIn: 900,
     });
 
-    // ========================================================
-    // RESPONSE
-    // ========================================================
-
     return NextResponse.json({
+      success: true,
       uploadUrl,
       fileKey,
       maxSize: isImage ? MAX_IMAGE_SIZE : MAX_GAME_SIZE,
@@ -109,7 +216,7 @@ export async function POST(req: Request) {
     console.error("Upload error:", error);
 
     return NextResponse.json(
-      { error: "Yuklash havolasini yaratishda xatolik" },
+      { error: "Yuklash havolasini yaratishda xatolik!" },
       { status: 500 },
     );
   }
@@ -121,42 +228,50 @@ export async function POST(req: Request) {
 
 export async function DELETE(req: Request) {
   try {
-    const user = await currentUser();
+    const authResult = await getAuthorizedUser();
 
-    if (!user) {
-      return NextResponse.json(
-        { error: "Tizimga kirmagansiz!" },
-        { status: 401 },
-      );
+    if (authResult.error) {
+      return authResult.error;
     }
 
-    const { fileKey } = await req.json();
+    const { mongoUser } = authResult;
 
-    if (!fileKey || typeof fileKey !== "string") {
+    const body = await req.json();
+    const { fileKey } = body;
+
+    if (
+      typeof fileKey !== "string" ||
+      !fileKey.startsWith("images/") ||
+      fileKey.includes("..") ||
+      fileKey.startsWith("/")
+    ) {
       return NextResponse.json(
-        { error: "Fayl kaliti ko'rsatilmagan" },
+        { error: "Fayl kaliti noto'g'ri!" },
         { status: 400 },
       );
     }
 
-    // Faqat news/image fayllarini o'chirishga ruxsat
-    if (!fileKey.startsWith("images/")) {
+    const isOwner = fileKey.startsWith(`images/${mongoUser._id}/`);
+
+    const isAdmin = mongoUser.role === "admin" || mongoUser.role === "owner";
+
+    if (!isOwner && !isAdmin) {
       return NextResponse.json(
-        { error: "Bu faylni o'chirishga ruxsat yo'q" },
+        { error: "Bu faylni o'chirishga ruxsatingiz yo'q!" },
         { status: 403 },
       );
     }
 
-    const command = new DeleteObjectCommand({
-      Bucket: "midem-assets",
-      Key: fileKey,
-    });
-
-    await r2.send(command);
+    await r2.send(
+      new DeleteObjectCommand({
+        Bucket: "midem-assets",
+        Key: fileKey,
+      }),
+    );
 
     return NextResponse.json({
       success: true,
-      message: "Eski rasm R2 dan o'chirildi",
+      message: "Rasm o'chirildi!",
     });
   } catch (error) {
     console.error("Delete error:", error);
@@ -164,7 +279,7 @@ export async function DELETE(req: Request) {
     return NextResponse.json(
       {
         success: false,
-        error: "Rasmni R2 dan o'chirishda xatolik",
+        error: "Rasmni R2 dan o'chirishda xatolik!",
       },
       { status: 500 },
     );

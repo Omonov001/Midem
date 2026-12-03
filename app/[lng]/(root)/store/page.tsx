@@ -67,7 +67,7 @@ export default function StorePage() {
   const [requestLoading, setRequestLoading] = useState(false);
   const [requestError, setRequestError] = useState("");
 
-  // MI Coins ma'lumotlarini server API'dan olish
+  // MI Coins ma'lumotlarini server ps'dan olish
   useEffect(() => {
     const controller = new AbortController();
 

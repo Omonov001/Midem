@@ -45,6 +45,7 @@ export async function POST(req: NextRequest) {
       commission: number;
       developerShare: number;
       remainingBalance: number;
+      gamesCount: number;
     } | null = null;
 
     await session.withTransaction(async () => {
@@ -107,8 +108,8 @@ export async function POST(req: NextRequest) {
 
       const developerShare = price - commission;
 
-      // Balansni atomik tekshirish va yechish.
-      // Xarid qilingan o'yinni ham shu operatsiyada qo'shamiz.
+      // Balans, xarid qilingan o'yin va gamesCount
+      // bitta atomik operatsiyada yangilanadi.
       const updatedBuyer = await User.findOneAndUpdate(
         {
           _id: buyer._id,
@@ -119,6 +120,7 @@ export async function POST(req: NextRequest) {
         {
           $inc: {
             miCredits: -price,
+            gamesCount: 1,
           },
           $addToSet: {
             purchasedGames: game._id,
@@ -127,6 +129,7 @@ export async function POST(req: NextRequest) {
         {
           new: true,
           session,
+          runValidators: true,
         },
       );
 
@@ -157,7 +160,6 @@ export async function POST(req: NextRequest) {
             developerShare,
 
             status: "paid",
-
             availableAt: new Date(),
           },
         ],
@@ -170,6 +172,7 @@ export async function POST(req: NextRequest) {
         commission,
         developerShare,
         remainingBalance: updatedBuyer.miCredits,
+        gamesCount: updatedBuyer.gamesCount,
       };
     });
 

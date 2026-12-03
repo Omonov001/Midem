@@ -514,7 +514,7 @@ export default function CreateGamePage() {
 
         priceType,
 
-        price: priceType === "paid" ? Number(price) : 0,
+        miCreditsPrice: priceType === "paid" ? Number(price) : 0,
 
         techData,
 

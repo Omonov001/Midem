@@ -131,10 +131,11 @@
   "level": "Ваш уровень",
   "rank": "Pro Gamer",
   "stats": {
-    "balance": "Всего потрачено",
-    "games": "Игры",
-    "achievements": "Достижения",
-    "playtime": "Время в игре"
+    "balance": "Total Spent",
+    "miCoins": "MI Coins",
+    "games": "Games",
+    "achievements": "Achievements",
+    "playtime": "Playtime"
   },
   "activity": "Последняя активность",
   "continue": "Продолжить",

@@ -1,15 +1,34 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 import { connectToDatabase } from "@/lib/mongoose";
 import Game from "@/models/game.model";
 import { News } from "@/models/new.model";
 import User from "@/models/user.model";
 import { NextResponse } from "next/server";
+import { auth } from "@clerk/nextjs/server";
 
 export async function GET() {
   try {
+    const { userId } = await auth();
+
+    if (!userId) {
+      return NextResponse.json(
+        { success: false, message: "Tizimga kirmagansiz" },
+        { status: 401 },
+      );
+    }
+
     await connectToDatabase();
 
-    // 1. request: "requested" bo'lgan o'yinlarni olish
+    const actor = await User.findOne({ clerkId: userId }).select(
+      "role isBanned",
+    );
+
+    if (!actor || actor.isBanned || !["admin", "owner"].includes(actor.role)) {
+      return NextResponse.json(
+        { success: false, message: "Ruxsat yo'q" },
+        { status: 403 },
+      );
+    }
+
     const games = await Game.find({ request: "requested" })
       .populate({
         path: "developerId",
@@ -18,10 +37,9 @@ export async function GET() {
       })
       .sort({ createdAt: -1 });
 
-    // 2. request: "requested" bo'lgan yangiliklarni olish (authorId orqali User ni bog'laymiz)
     const news = await News.find({ request: "requested" })
       .populate({
-        path: "authorId", // 👈 Modelda authorId ekanligi aniq ko'rsatilgan
+        path: "authorId",
         model: User,
         select: "username name email _id",
       })
@@ -30,6 +48,7 @@ export async function GET() {
     return NextResponse.json({ success: true, games, news });
   } catch (error) {
     console.error("GET Requests Error:", error);
+
     return NextResponse.json(
       { success: false, message: "Xatolik" },
       { status: 500 },

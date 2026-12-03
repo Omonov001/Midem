@@ -68,6 +68,7 @@ const RANK_CONFIG: Record<
 };
 
 type PurchasedGame = {
+  slug: string;
   _id: string;
   langData?: {
     uz?: {
@@ -158,6 +159,8 @@ function Page() {
     lastGame?.langData?.ru?.iconPreview ||
     lastGame?.langData?.tr?.iconPreview ||
     "https://images.unsplash.com/photo-1542751371-adc38448a05e?q=80&w=1000";
+
+  const lastGameSlug = lastGame?.slug;
 
   // =========================================================
   // STATS
@@ -361,7 +364,7 @@ function Page() {
 
               {hasPurchasedGame && (
                 <Link
-                  href="/games"
+                  href={`/games/${lastGameSlug}`}
                   className="w-12 h-12 rounded-2xl bg-white text-blue-600 flex items-center justify-center hover:scale-105 active:scale-95 transition-all shadow-xl shrink-0"
                 >
                   <Play fill="currentColor" size={18} className="ml-0.5" />
@@ -408,7 +411,7 @@ function Page() {
                       "Eksklyuziv imkoniyatlar va pasaytirilgan platforma komissiyasi uchun Pro Pass'ni ishga tushiring."}
                 </p>
 
-                <p className="font-extrabold text-xl text-background">
+                <p className="font-extrabold text-xl text-yellow-300">
                   Faqat hozircha premium pass ishlamaydi
                 </p>
               </div>

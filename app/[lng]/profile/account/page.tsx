@@ -1,3 +1,4 @@
+/* eslint-disable react/no-unescaped-entities */
 /* eslint-disable @typescript-eslint/no-explicit-any */
 "use client";
 
@@ -517,7 +518,7 @@ export default function Page() {
                     <Gamepad2 size={22} className="mb-4 text-blue-600" />
 
                     <p className="text-sm text-slate-500 dark:text-slate-400">
-                      Oyinlar
+                      O'yinlar
                     </p>
 
                     <p className="mt-1 text-2xl font-bold text-slate-900 dark:text-white">
