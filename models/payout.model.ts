@@ -10,11 +10,20 @@ export type PayoutStatus =
 export interface IPayoutDocument extends Document {
   userId: Schema.Types.ObjectId;
 
+  // Payout uchun tanlangan umumiy MI Coins
+  miCoinsAmount: number;
+
+  // 70% developerga
+  developerCoins: number;
+
+  // 30% MIDEMga
+  midemCoins: number;
+
+  // Developer oladigan USD miqdori
   amount: number;
   currency: string;
 
   status: PayoutStatus;
-
   method: "card";
 
   requestedAt: Date;
@@ -34,6 +43,24 @@ const PayoutSchema = new Schema<IPayoutDocument>(
       ref: "User",
       required: true,
       index: true,
+    },
+
+    miCoinsAmount: {
+      type: Number,
+      required: true,
+      min: 20_000,
+    },
+
+    developerCoins: {
+      type: Number,
+      required: true,
+      min: 0,
+    },
+
+    midemCoins: {
+      type: Number,
+      required: true,
+      min: 0,
     },
 
     amount: {
