@@ -939,7 +939,7 @@ export default function DeveloperDashboard() {
       {/* PAYOUT MODAL */}
 
       {isModalOpen && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] flex items-center justify-center overflow-y-auto bg-black/60 p-3 backdrop-blur-sm sm:p-5">
           <button
             type="button"
             aria-label="Close modal"
@@ -949,61 +949,81 @@ export default function DeveloperDashboard() {
                 setFeedback(null);
               }
             }}
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm cursor-default"
+            className="absolute inset-0 cursor-default"
           />
 
-          <div className="relative w-full max-w-md bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-white/10 shadow-2xl overflow-hidden">
+          <div className="relative z-10 flex max-h-[calc(100vh-24px)] max-h-[calc(100dvh-24px)] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-white/10 dark:bg-slate-900 sm:rounded-3xl">
             {/* HEADER */}
 
-            <div className="flex items-center justify-between p-5 border-b border-slate-200 dark:border-white/10">
-              <div>
-                <h2 className="text-lg font-black">MI Coins Payout</h2>
+            <div className="flex shrink-0 items-center justify-between gap-4 border-b border-slate-200 bg-white/95 p-4 backdrop-blur-xl dark:border-white/10 dark:bg-slate-900/95 sm:p-5">
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-blue-500">
+                    <Wallet size={19} />
+                  </div>
 
-                <p className="text-xs text-slate-400 mt-1">
-                  Mablag'ingizni kartangizga chiqarish uchun so'rov yuboring.
+                  <h2 className="text-lg font-black tracking-tight">
+                    MI Coins Payout
+                  </h2>
+                </div>
+
+                <p className="mt-2 text-xs leading-relaxed text-slate-400">
+                  Mablag'ingizni chiqarish uchun payout so'rovi yuboring.
                 </p>
               </div>
 
               <button
                 type="button"
+                disabled={submitting}
                 onClick={() => {
                   if (!submitting) {
                     setIsModalOpen(false);
                     setFeedback(null);
                   }
                 }}
-                className="w-9 h-9 rounded-lg flex items-center justify-center hover:bg-slate-100 dark:hover:bg-white/5 transition-colors"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 text-slate-500 transition-all hover:border-red-500/30 hover:bg-red-500/10 hover:text-red-500 disabled:cursor-not-allowed disabled:opacity-40 dark:border-white/10 dark:text-slate-400"
               >
                 <X size={18} />
               </button>
             </div>
 
-            {/* BODY */}
+            {/* SCROLLABLE BODY */}
 
-            <div className="p-5 space-y-4">
+            <div
+              className="min-h-0 flex-1 space-y-4 overflow-x-hidden overflow-y-auto overscroll-contain p-4 sm:p-5"
+              style={{
+                scrollbarWidth: "thin",
+                scrollbarColor: "rgba(100,116,139,0.55) transparent",
+              }}
+            >
               {/* BALANCE */}
 
-              <div className="p-4 rounded-xl bg-blue-500/10 border border-blue-500/20">
-                <div className="flex items-center justify-between">
+              <div className="rounded-2xl border border-blue-500/20 bg-gradient-to-br from-blue-500/10 to-indigo-500/5 p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">
                     Mavjud MI Coins
                   </span>
 
-                  <span className="text-lg font-black text-blue-500">
+                  <span className="break-words text-right text-lg font-black text-blue-500">
                     {availableBalance === null
                       ? "..."
                       : formatCoins(availableBalance)}
                   </span>
                 </div>
 
-                <div className="mt-3 pt-3 border-t border-blue-500/20 text-xs text-slate-500 dark:text-slate-400">
-                  Payout taqsimoti:{" "}
-                  <span className="font-bold text-blue-500">
-                    {Math.round(PAYOUT_SHARE * 100)}% developerga
+                <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-blue-500/20 pt-3 text-xs">
+                  <span className="text-slate-500 dark:text-slate-400">
+                    Payout taqsimoti:
                   </span>
-                  {" / "}
-                  <span className="font-bold">
-                    {Math.round(MIDEM_SHARE * 100)}% MIDEMga
+
+                  <span className="font-bold text-blue-500">
+                    70% developerga
+                  </span>
+
+                  <span className="text-slate-400">/</span>
+
+                  <span className="font-bold text-slate-600 dark:text-slate-300">
+                    30% MIDEMga
                   </span>
                 </div>
               </div>
@@ -1011,7 +1031,7 @@ export default function DeveloperDashboard() {
               {/* PAYOUT AMOUNT */}
 
               <div>
-                <label className="block text-xs font-bold mb-2">
+                <label className="mb-2 block text-xs font-bold">
                   Yechmoqchi bo'lgan MI Coins miqdori
                 </label>
 
@@ -1023,10 +1043,10 @@ export default function DeveloperDashboard() {
                   value={payoutCoins}
                   onChange={(event) => setPayoutCoins(event.target.value)}
                   placeholder="Masalan: 25000"
-                  className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 outline-none focus:border-blue-500 transition-colors text-sm"
+                  className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm outline-none transition-all focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-white/10 dark:bg-white/5"
                 />
 
-                <p className="text-[10px] text-slate-400 mt-1">
+                <p className="mt-2 text-[10px] leading-relaxed text-slate-400">
                   Minimum: {formatCoins(MIN_PAYOUT_COINS)}. Maksimum:{" "}
                   {formatCoins(availableBalance ?? 0)}
                 </p>
@@ -1035,59 +1055,64 @@ export default function DeveloperDashboard() {
               {/* PAYOUT CALCULATION */}
 
               {validPayoutAmount && (
-                <div className="p-4 rounded-xl bg-slate-100 dark:bg-white/5 space-y-2">
-                  <div className="flex justify-between text-xs">
+                <div className="space-y-3 rounded-2xl border border-slate-200 bg-slate-50 p-4 dark:border-white/10 dark:bg-white/[0.03]">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-slate-500">Tanlangan miqdor</span>
-                    <strong>{formatCoins(selectedPayoutCoins)}</strong>
+                    <strong className="text-right">
+                      {formatCoins(selectedPayoutCoins)}
+                    </strong>
                   </div>
 
-                  <div className="flex justify-between text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-slate-500">
                       Developer ulushi (70%)
                     </span>
-                    <strong className="text-emerald-500">
+                    <strong className="text-right text-emerald-500">
                       {formatCoins(developerPayoutCoins)}
                     </strong>
                   </div>
 
-                  <div className="flex justify-between text-xs">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-slate-500">MIDEM ulushi (30%)</span>
-                    <strong>{formatCoins(midemPayoutCoins)}</strong>
+                    <strong className="text-right">
+                      {formatCoins(midemPayoutCoins)}
+                    </strong>
                   </div>
 
-                  <div className="flex justify-between text-sm pt-2 border-t border-slate-300 dark:border-white/10">
+                  <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3 text-sm dark:border-white/10">
                     <span className="font-bold">Hisoblangan payout</span>
-                    <strong className="text-blue-500">
+                    <strong className="text-lg text-blue-500">
                       ${estimatedPayoutUSD.toFixed(2)}
                     </strong>
                   </div>
 
-                  <div className="flex justify-between text-xs pt-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="text-slate-500">
-                      Admin ayirgandan keyin qoladigan balans
+                      Admin ayirgandan keyingi balans
                     </span>
-                    <strong>{formatCoins(remainingBalance)}</strong>
+                    <strong className="text-right">
+                      {formatCoins(remainingBalance)}
+                    </strong>
                   </div>
                 </div>
               )}
 
               {/* BANK FEE WARNING */}
 
-              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-600 dark:text-amber-300 text-xs leading-relaxed">
+              <div className="rounded-xl border border-amber-500/20 bg-amber-500/10 p-3 text-xs leading-relaxed text-amber-600 dark:text-amber-300">
                 <div className="flex items-start gap-2">
-                  <AlertCircle size={16} className="shrink-0 mt-0.5" />
+                  <AlertCircle size={16} className="mt-0.5 shrink-0" />
                   <p>
-                    Diqqat: bank yoki to'lov xizmati pul o'tkazishda qo'shimcha
-                    komissiya olishi mumkin. Yakuniy tushadigan summa farq
-                    qilishi mumkin.
+                    Bank yoki to'lov xizmati qo'shimcha komissiya olishi mumkin.
+                    Yakuniy tushadigan summa farq qilishi mumkin.
                   </p>
                 </div>
               </div>
 
-              {/* CARD NUMBER */}
+              {/* BANK ACCOUNT */}
 
               <div>
-                <label className="block text-xs font-bold mb-2">
+                <label className="mb-2 block text-xs font-bold">
                   Bank hisob raqami (20 xonali)
                 </label>
 
@@ -1107,19 +1132,19 @@ export default function DeveloperDashboard() {
                       setCardNumber(formatCardNumber(event.target.value))
                     }
                     placeholder="0000 0000 0000 0000 0000"
-                    className="w-full h-11 pl-10 pr-3 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 outline-none focus:border-blue-500 transition-colors text-sm"
+                    className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm outline-none transition-all focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-white/10 dark:bg-white/5"
                   />
                 </div>
 
-                <p className="text-[10px] text-slate-400 mt-1">
+                <p className="mt-2 text-[10px] text-slate-400">
                   {cardNumber.replace(/\D/g, "").length}/20 raqam
                 </p>
               </div>
 
-              {/* CARDHOLDER */}
+              {/* ACCOUNT HOLDER */}
 
               <div>
-                <label className="block text-xs font-bold mb-2">
+                <label className="mb-2 block text-xs font-bold">
                   Hisob egasi
                 </label>
 
@@ -1129,15 +1154,15 @@ export default function DeveloperDashboard() {
                   value={cardholderName}
                   onChange={(event) => setCardholderName(event.target.value)}
                   placeholder="ACCOUNT HOLDER NAME"
-                  className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 outline-none focus:border-blue-500 transition-colors text-sm"
+                  className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm outline-none transition-all focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-white/10 dark:bg-white/5"
                 />
               </div>
 
               {/* EXPIRY + COUNTRY */}
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <div>
-                  <label className="block text-xs font-bold mb-2">
+                  <label className="mb-2 block text-xs font-bold">
                     Amal qilish muddati
                   </label>
 
@@ -1151,12 +1176,12 @@ export default function DeveloperDashboard() {
                     }
                     placeholder="MM/YY"
                     maxLength={5}
-                    className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 outline-none focus:border-blue-500 transition-colors text-sm"
+                    className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm outline-none transition-all focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-white/10 dark:bg-white/5"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-bold mb-2">
+                  <label className="mb-2 block text-xs font-bold">
                     Country
                   </label>
 
@@ -1165,7 +1190,7 @@ export default function DeveloperDashboard() {
                     value={country}
                     onChange={(event) => setCountry(event.target.value)}
                     placeholder="Uzbekistan"
-                    className="w-full h-11 px-3 rounded-xl bg-slate-50 dark:bg-white/5 border border-slate-200 dark:border-white/10 outline-none focus:border-blue-500 transition-colors text-sm"
+                    className="h-12 w-full rounded-xl border border-slate-200 bg-slate-50 px-4 text-sm outline-none transition-all focus:border-blue-500 focus:ring-4 focus:ring-blue-500/10 dark:border-white/10 dark:bg-white/5"
                   />
                 </div>
               </div>
@@ -1175,10 +1200,10 @@ export default function DeveloperDashboard() {
               {feedback && (
                 <div
                   className={cn(
-                    "flex items-start gap-3 p-3 rounded-xl text-xs font-semibold",
+                    "flex items-start gap-3 rounded-xl border p-3 text-xs font-semibold",
                     feedback.type === "success"
-                      ? "bg-emerald-500/10 text-emerald-500 border border-emerald-500/20"
-                      : "bg-red-500/10 text-red-500 border border-red-500/20",
+                      ? "border-emerald-500/20 bg-emerald-500/10 text-emerald-500"
+                      : "border-red-500/20 bg-red-500/10 text-red-500",
                   )}
                 >
                   {feedback.type === "success" ? (
@@ -1187,7 +1212,9 @@ export default function DeveloperDashboard() {
                     <AlertCircle size={17} className="shrink-0" />
                   )}
 
-                  <span>{feedback.message}</span>
+                  <span className="min-w-0 break-words">
+                    {feedback.message}
+                  </span>
                 </div>
               )}
 
@@ -1202,7 +1229,7 @@ export default function DeveloperDashboard() {
                   availableBalance === null ||
                   !validPayoutAmount
                 }
-                className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-sm flex items-center justify-center gap-2 transition-all"
+                className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-blue-600 text-sm font-bold text-white shadow-lg shadow-blue-600/20 transition-all hover:bg-blue-700 hover:shadow-blue-600/30 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting ? (
                   <>
@@ -1217,7 +1244,7 @@ export default function DeveloperDashboard() {
                 )}
               </button>
 
-              <p className="text-[10px] leading-relaxed text-center text-slate-400">
+              <p className="pb-1 text-center text-[10px] leading-relaxed text-slate-400">
                 So'rov yuborilganda MI Coins balansingiz o'zgarmaydi.
                 So'rovingiz admin tomonidan tekshiriladi. Tasdiqlangandan keyin
                 balans qo'lda yangilanadi.

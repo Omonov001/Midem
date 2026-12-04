@@ -167,33 +167,98 @@ Admin siz bilan bog'lanadi. To'lov amalga oshirilgach, MI Coins hisobingizga qo'
 
     let resultText = "";
 
+    // =========================
     // PAYOUT PAID
+    // =========================
     if (data.startsWith("paid_")) {
       const payoutId = data.replace("paid_", "");
 
-      const payout = await Payout.findOneAndUpdate(
-        { _id: payoutId, status: "pending" },
-        {
-          $set: {
-            status: "paid",
-            processedAt: new Date(),
-            paidAt: new Date(),
-          },
-        },
-        { new: true },
-      );
+      const session = await Payout.startSession();
 
-      resultText = payout
-        ? `✅ To'landi — $${payout.amount.toFixed(2)}`
-        : "⚠️ Payout allaqachon qayta ishlangan yoki topilmadi.";
+      try {
+        let paymentResult: "paid" | "not_found" | "insufficient_balance" =
+          "not_found";
+
+        await session.withTransaction(async () => {
+          const payout = await Payout.findOne({
+            _id: payoutId,
+            status: "pending",
+          }).session(session);
+
+          if (!payout) {
+            paymentResult = "not_found";
+            return;
+          }
+
+          const coinsToDeduct = Number(payout.miCoinsAmount);
+
+          if (!Number.isFinite(coinsToDeduct) || coinsToDeduct <= 0) {
+            throw new Error("Payout MI Coins miqdori noto'g'ri");
+          }
+
+          // Faqat haqiqiy miCredits balansidan ayriladi.
+          const userUpdate = await User.updateOne(
+            {
+              _id: payout.userId,
+              miCredits: { $gte: coinsToDeduct },
+            },
+            {
+              $inc: { miCredits: -coinsToDeduct },
+            },
+            { session },
+          );
+
+          if (userUpdate.modifiedCount !== 1) {
+            paymentResult = "insufficient_balance";
+            return;
+          }
+
+          await Payout.updateOne(
+            {
+              _id: payout._id,
+              status: "pending",
+            },
+            {
+              $set: {
+                status: "paid",
+                processedAt: new Date(),
+                paidAt: new Date(),
+              },
+            },
+            { session },
+          );
+
+          paymentResult = "paid";
+        });
+
+        if (paymentResult === "paid") {
+          const payout = await Payout.findById(payoutId);
+
+          resultText = payout
+            ? `✅ To'landi — $${Number(payout.amount).toFixed(2)}. ${payout.miCoinsAmount} MI Coins balansdan ayrildi.`
+            : "✅ Payout to'landi.";
+        } else if (paymentResult === "insufficient_balance") {
+          resultText =
+            "⚠️ Foydalanuvchining MI Coins balansi yetarli emas. Payout to'lanmadi.";
+        } else {
+          resultText = "⚠️ Payout allaqachon qayta ishlangan yoki topilmadi.";
+        }
+      } finally {
+        await session.endSession();
+      }
     }
 
+    // =========================
     // PAYOUT REJECTED
+    // =========================
     else if (data.startsWith("reject_")) {
       const payoutId = data.replace("reject_", "");
 
       const payout = await Payout.findOneAndUpdate(
-        { _id: payoutId, status: "pending" },
+        {
+          _id: payoutId,
+          status: "pending",
+        },
         {
           $set: {
             status: "failed",
@@ -205,17 +270,17 @@ Admin siz bilan bog'lanadi. To'lov amalga oshirilgach, MI Coins hisobingizga qo'
       );
 
       if (payout) {
-        await User.findByIdAndUpdate(payout.userId, {
-          $inc: { availableBalance: payout.amount },
-        });
-
-        resultText = `❌ Rad etildi — $${payout.amount.toFixed(2)} balansga qaytarildi.`;
+        // Reject qilinganda balansdan hech narsa ayrilmaydi
+        // va balansga hech narsa qo'shilmaydi.
+        resultText = `❌ Rad etildi — $${Number(payout.amount).toFixed(2)}. MI Coins balans o'zgartirilmadi.`;
       } else {
         resultText = "⚠️ Payout allaqachon qayta ishlangan yoki topilmadi.";
       }
     }
 
+    // =========================
     // UPDATE TELEGRAM MESSAGE
+    // =========================
     if (callbackChatId && messageId && resultText) {
       const originalText = callback.message?.text || "Payout so'rovi";
 
