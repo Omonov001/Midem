@@ -176,60 +176,61 @@ Admin siz bilan bog'lanadi. To'lov amalga oshirilgach, MI Coins hisobingizga qo'
       const session = await Payout.startSession();
 
       try {
-        let paymentResult: "paid" | "not_found" | "insufficient_balance" =
-          "not_found";
-
-        await session.withTransaction(async () => {
-          const payout = await Payout.findOne({
-            _id: payoutId,
-            status: "pending",
-          }).session(session);
-
-          if (!payout) {
-            paymentResult = "not_found";
-            return;
-          }
-
-          const coinsToDeduct = Number(payout.miCoinsAmount);
-
-          if (!Number.isFinite(coinsToDeduct) || coinsToDeduct <= 0) {
-            throw new Error("Payout MI Coins miqdori noto'g'ri");
-          }
-
-          // Faqat haqiqiy miCredits balansidan ayriladi.
-          const userUpdate = await User.updateOne(
-            {
-              _id: payout.userId,
-              miCredits: { $gte: coinsToDeduct },
-            },
-            {
-              $inc: { miCredits: -coinsToDeduct },
-            },
-            { session },
-          );
-
-          if (userUpdate.modifiedCount !== 1) {
-            paymentResult = "insufficient_balance";
-            return;
-          }
-
-          await Payout.updateOne(
-            {
-              _id: payout._id,
+        const paymentResult = await session.withTransaction(
+          async (): Promise<"paid" | "not_found" | "insufficient_balance"> => {
+            const payout = await Payout.findOne({
+              _id: payoutId,
               status: "pending",
-            },
-            {
-              $set: {
-                status: "paid",
-                processedAt: new Date(),
-                paidAt: new Date(),
-              },
-            },
-            { session },
-          );
+            }).session(session);
 
-          paymentResult = "paid";
-        });
+            if (!payout) {
+              return "not_found";
+            }
+
+            const coinsToDeduct = Number(payout.miCoinsAmount);
+
+            if (!Number.isFinite(coinsToDeduct) || coinsToDeduct <= 0) {
+              throw new Error("Payout MI Coins miqdori noto'g'ri");
+            }
+
+            // Faqat haqiqiy miCredits balansidan ayriladi.
+            const userUpdate = await User.updateOne(
+              {
+                _id: payout.userId,
+                miCredits: { $gte: coinsToDeduct },
+              },
+              {
+                $inc: { miCredits: -coinsToDeduct },
+              },
+              { session },
+            );
+
+            if (userUpdate.modifiedCount !== 1) {
+              return "insufficient_balance";
+            }
+
+            const payoutUpdate = await Payout.updateOne(
+              {
+                _id: payout._id,
+                status: "pending",
+              },
+              {
+                $set: {
+                  status: "paid",
+                  processedAt: new Date(),
+                  paidAt: new Date(),
+                },
+              },
+              { session },
+            );
+
+            if (payoutUpdate.modifiedCount !== 1) {
+              throw new Error("Payout statusini yangilab bo'lmadi");
+            }
+
+            return "paid";
+          },
+        );
 
         if (paymentResult === "paid") {
           const payout = await Payout.findById(payoutId);
@@ -270,8 +271,7 @@ Admin siz bilan bog'lanadi. To'lov amalga oshirilgach, MI Coins hisobingizga qo'
       );
 
       if (payout) {
-        // Reject qilinganda balansdan hech narsa ayrilmaydi
-        // va balansga hech narsa qo'shilmaydi.
+        // Reject qilinganda balans o'zgarmaydi.
         resultText = `❌ Rad etildi — $${Number(payout.amount).toFixed(2)}. MI Coins balans o'zgartirilmadi.`;
       } else {
         resultText = "⚠️ Payout allaqachon qayta ishlangan yoki topilmadi.";
