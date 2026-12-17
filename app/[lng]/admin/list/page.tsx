@@ -124,22 +124,22 @@ const getRankIcon = (rank: string) => {
   switch (rank?.toLowerCase()) {
     case "bronza":
     case "bronze":
-      return "/bronza.png";
+      return "/Bronza.png";
 
     case "silver":
-      return "/silver.png";
+      return "/Silver.png";
 
     case "gold":
-      return "/gold.png";
+      return "/Gold.png";
 
     case "platinum":
-      return "/platinum.png";
+      return "/Platinum.png";
 
     case "diamond":
-      return "/diamond.png";
+      return "/Diamond.png";
 
     default:
-      return "/bronza.png";
+      return "/Bronza.png";
   }
 };
 
