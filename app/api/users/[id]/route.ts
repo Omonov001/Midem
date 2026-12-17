@@ -124,23 +124,32 @@ export async function PATCH(_: Request, { params }: Params) {
 
     const allowedFields: Record<string, unknown> = {};
 
-    // ROLE faqat OWNER tomonidan o'zgartiriladi
+    // ROLE — Owner va Admin tomonidan o'zgartiriladi
     if (body.role !== undefined) {
-      if (actor.role !== "owner") {
-        return NextResponse.json(
-          { error: "Role o'zgartirish faqat Owner uchun" },
-          { status: 403 },
-        );
-      }
-
       if (!ROLES.includes(body.role)) {
         return NextResponse.json({ error: "Noto'g'ri role" }, { status: 400 });
       }
 
-      // Owner boshqa Owner'ni role orqali o'zgartira olmaydi
+      // Hech kim boshqa Owner'ning role'ini o'zgartira olmaydi
       if (target.role === "owner") {
         return NextResponse.json(
           { error: "Owner role'ini o'zgartirish mumkin emas" },
+          { status: 403 },
+        );
+      }
+
+      // Admin boshqa Admin tayinlay olmaydi
+      if (actor.role === "admin" && body.role === "admin") {
+        return NextResponse.json(
+          { error: "Admin yangi Admin tayinlay olmaydi" },
+          { status: 403 },
+        );
+      }
+
+      // Admin Owner tayinlay olmaydi
+      if (actor.role === "admin" && body.role === "owner") {
+        return NextResponse.json(
+          { error: "Admin Owner tayinlay olmaydi" },
           { status: 403 },
         );
       }
