@@ -12,7 +12,11 @@ import User from "@/models/user.model";
 // LIMITS
 // ============================================================
 
-const MAX_GAME_SIZE = 5 * 1024 * 1024 * 1024;
+const SPECIAL_DEVELOPER_ID = "6b23d5d2b97dcafabddae080";
+
+const DEFAULT_MAX_GAME_SIZE = 5 * 1024 * 1024 * 1024;
+const SPECIAL_MAX_GAME_SIZE = 10 * 1024 * 1024 * 1024;
+
 const MAX_IMAGE_SIZE = 20 * 1024 * 1024;
 
 const ALLOWED_ROLES = ["developer", "admin", "owner"];
@@ -119,6 +123,12 @@ export async function POST(req: Request) {
 
     const { mongoUser } = authResult;
 
+    // Developer-specific game size limit
+    const MAX_GAME_SIZE =
+      mongoUser._id.toString() === SPECIAL_DEVELOPER_ID
+        ? SPECIAL_MAX_GAME_SIZE
+        : DEFAULT_MAX_GAME_SIZE;
+
     const body = await req.json();
 
     if (!body || typeof body !== "object" || Array.isArray(body)) {
@@ -171,7 +181,11 @@ export async function POST(req: Request) {
 
     if (!isImage && fileSize > MAX_GAME_SIZE) {
       return NextResponse.json(
-        { error: "Game maksimal 5 GB bo'lishi mumkin!" },
+        {
+          error: `Game maksimal ${
+            MAX_GAME_SIZE / (1024 * 1024 * 1024)
+          } GB bo'lishi mumkin!`,
+        },
         { status: 413 },
       );
     }

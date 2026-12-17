@@ -9,7 +9,13 @@ import { connectToDatabase } from "@/lib/mongoose";
 import { r2 } from "@/lib/r2";
 
 const ALLOWED_ROLES = ["developer", "owner"];
-const MAX_GAME_SIZE = 5 * 1024 * 1024 * 1024;
+
+// Maxsus developer ID
+const SPECIAL_DEVELOPER_ID = "6b23d5d2b97dcafabddae080";
+
+// O'yin hajmi limitlari
+const DEFAULT_MAX_GAME_SIZE = 5 * 1024 * 1024 * 1024;
+const SPECIAL_MAX_GAME_SIZE = 10 * 1024 * 1024 * 1024;
 
 const LANGUAGES = ["uz", "ru", "en", "tr"] as const;
 
@@ -83,7 +89,13 @@ export async function POST(req: Request) {
       );
     }
 
-    // 5. Request body
+    // 5. Developer-specific game size limit
+    const MAX_GAME_SIZE =
+      mongoUser._id.toString() === SPECIAL_DEVELOPER_ID
+        ? SPECIAL_MAX_GAME_SIZE
+        : DEFAULT_MAX_GAME_SIZE;
+
+    // 6. Request body
     let body: unknown;
 
     try {
@@ -114,7 +126,7 @@ export async function POST(req: Request) {
       langData,
     } = body;
 
-    // 6. Slug validation
+    // 7. Slug validation
     if (
       typeof slug !== "string" ||
       slug.length > 100 ||
@@ -126,7 +138,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 7. Duplicate slug
+    // 8. Duplicate slug
     const existingGame = await Game.findOne({ slug }).lean();
 
     if (existingGame) {
@@ -136,7 +148,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 8. Platform
+    // 9. Platform
     if (!["mobile", "pc", "both"].includes(platform)) {
       return NextResponse.json(
         { message: "Platform noto'g'ri!" },
@@ -144,7 +156,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 9. Visibility
+    // 10. Visibility
     if (!["public", "private"].includes(visibility)) {
       return NextResponse.json(
         { message: "Visibility noto'g'ri!" },
@@ -152,7 +164,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 10. Price
+    // 11. Price
     if (!["free", "paid"].includes(priceType)) {
       return NextResponse.json(
         { message: "Narx turi noto'g'ri!" },
@@ -177,7 +189,7 @@ export async function POST(req: Request) {
       finalPrice = miCreditsPrice;
     }
 
-    // 11. OS validation
+    // 12. OS validation
     if (!isObject(selectedOS) || !isObject(osDetails)) {
       return NextResponse.json(
         { message: "OS ma'lumotlari noto'g'ri!" },
@@ -212,7 +224,7 @@ export async function POST(req: Request) {
       );
     }
 
-    // 12. Verify R2 build ownership
+    // 13. Verify R2 build ownership
     const ownerPrefix = `games/${mongoUser._id}/`;
     const finalOSDetails: Record<string, any> = {};
 
@@ -273,7 +285,7 @@ export async function POST(req: Request) {
       };
     }
 
-    // 13. Technical data allowlist
+    // 14. Technical data allowlist
     const finalTechData: Record<string, string> = {};
 
     if (isObject(techData)) {
@@ -282,7 +294,7 @@ export async function POST(req: Request) {
       }
     }
 
-    // 14. Language data
+    // 15. Language data
     if (!isObject(langData)) {
       return NextResponse.json(
         { message: "Til ma'lumotlari noto'g'ri!" },
@@ -327,7 +339,7 @@ export async function POST(req: Request) {
       finalLangData[language] = cleaned;
     }
 
-    // 15. Create game
+    // 16. Create game
     const newGame = await Game.create({
       slug,
       platform,
