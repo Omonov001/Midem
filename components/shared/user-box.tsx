@@ -30,7 +30,6 @@ import Link from "next/link";
 import { MdDeveloperBoard } from "react-icons/md";
 import { useParams } from "next/navigation";
 
-// ✅ SignedIn va SignedOut larsiz, faqat hooklar va modal tugmalar
 import {
   useAuth,
   useClerk,
@@ -42,11 +41,6 @@ import {
 function UserBox() {
   const [mounted, setMounted] = useState(false);
 
-  // ✅ FAQAT ROLE UCHUN QO'SHILDI
-  const [role, setRole] = useState<"user" | "admin" | "owner" | "developer">(
-    "user",
-  );
-
   const { theme } = useTheme();
   const t = useTranslate();
   const { lng } = useParams();
@@ -56,48 +50,13 @@ function UserBox() {
   const { signOut } = useClerk();
   const { user } = useUser();
 
+  // ROLE TO'G'RIDAN-TO'G'RI CLERK PUBLIC METADATA'DAN
+  const role = user?.publicMetadata?.role || "user";
+
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setMounted(true);
   }, []);
-
-  // ✅ USER ROLE'NI MONGODB'DAN OLISH
-  useEffect(() => {
-    if (!isLoaded || !user?.id || !isSignedIn) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect
-      setRole("user");
-      return;
-    }
-
-    const getRole = async () => {
-      try {
-        const res = await fetch(`/api/users/${user.id}`);
-
-        if (!res.ok) {
-          setRole("user");
-          return;
-        }
-
-        const data = await res.json();
-
-        if (
-          data.role === "user" ||
-          data.role === "admin" ||
-          data.role === "owner" ||
-          data.role === "developer"
-        ) {
-          setRole(data.role);
-        } else {
-          setRole("user");
-        }
-      } catch (error) {
-        console.error("User role olishda xatolik:", error);
-        setRole("user");
-      }
-    };
-
-    getRole();
-  }, [isLoaded, user?.id, isSignedIn]);
 
   if (!mounted) return <div className="size-10" />;
 
@@ -222,7 +181,7 @@ function UserBox() {
                 </DropdownMenuItem>
               </Link>
 
-              {/* ✅ FAQAT OWNER KO'RADI */}
+              {/* FAQAT OWNER KO'RADI */}
               {role === "owner" && (
                 <Link href={`/${lng}/owner`}>
                   <DropdownMenuItem
@@ -242,7 +201,7 @@ function UserBox() {
                 </Link>
               )}
 
-              {/* ✅ FAQAT ADMIN KO'RADI */}
+              {/* FAQAT ADMIN KO'RADI */}
               {role === "admin" && (
                 <Link href={`/${lng}/admin`}>
                   <DropdownMenuItem
@@ -259,7 +218,7 @@ function UserBox() {
                 </Link>
               )}
 
-              {/* ✅ FAQAT DEVELOPER KO'RADI */}
+              {/* FAQAT DEVELOPER KO'RADI */}
               {role === "developer" && (
                 <Link href={`/${lng}/developer`}>
                   <DropdownMenuItem
