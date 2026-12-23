@@ -150,14 +150,11 @@ export async function POST(req: NextRequest) {
             buyerId: buyer._id,
             gameId: game._id,
             developerId: developer._id,
-
             transactionId,
-
             amount: price,
             currency: "MIC",
             commission,
             developerShare,
-
             status: "paid",
             availableAt: new Date(),
           },
@@ -186,6 +183,12 @@ export async function POST(req: NextRequest) {
     });
   } catch (error: unknown) {
     const errorMessage = error instanceof Error ? error.message : "";
+
+    const mongoError = error as {
+      code?: number;
+      keyPattern?: Record<string, number>;
+      keyValue?: Record<string, unknown>;
+    };
 
     if (errorMessage === "GAME_NOT_FOUND") {
       return NextResponse.json(
@@ -250,12 +253,26 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    if (
-      errorMessage === "PURCHASE_FAILED" ||
-      (error as { code?: number })?.code === 11000
-    ) {
+    // MongoDB duplicate key xatosini aniqlash.
+    if (mongoError.code === 11000) {
+      console.error("PURCHASE DUPLICATE KEY:", {
+        index: mongoError.keyPattern,
+        value: mongoError.keyValue,
+        message: errorMessage,
+      });
+
       return NextResponse.json(
-        { error: "Xarid amalga oshmadi yoki takroriy xarid aniqlandi" },
+        {
+          error: "Takroriy xarid aniqlandi",
+          details: mongoError.keyPattern,
+        },
+        { status: 409 },
+      );
+    }
+
+    if (errorMessage === "PURCHASE_FAILED") {
+      return NextResponse.json(
+        { error: "Xarid amalga oshmadi" },
         { status: 409 },
       );
     }
