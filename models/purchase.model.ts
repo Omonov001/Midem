@@ -48,7 +48,6 @@ const PurchaseSchema = new Schema<IPurchaseDocument>(
       type: String,
       required: true,
       unique: true,
-      index: true,
     },
 
     amount: {
@@ -100,6 +99,7 @@ const PurchaseSchema = new Schema<IPurchaseDocument>(
   },
 );
 
+// Bir foydalanuvchi bitta o'yinni faqat bir marta sotib oladi.
 PurchaseSchema.index({ buyerId: 1, gameId: 1 }, { unique: true });
 
 const Purchase =
