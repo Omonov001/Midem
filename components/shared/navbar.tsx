@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useEffect } from "react";
-// 1. IMPORTNI O'ZGARTIRDIK: next-themes emas, o'zimizning provider
 import { useTheme } from "@/components/ui/theme-provider";
 import { useParams, usePathname } from "next/navigation";
 import { navLinks } from "@/constants";
@@ -11,16 +10,12 @@ import Link from "next/link";
 import Logo from "./logo";
 import ModeToggle from "./mode-toggle";
 import UserBox from "./user-box";
-import { Menu, X, ChevronRight } from "lucide-react";
 import LanguageChanger from "./language-changer";
 
 function Navbar() {
-  const [isOpen, setIsOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
 
-  // 2. O'zimizning resolvedTheme'ni olamiz
   const { resolvedTheme } = useTheme();
-
   const t = useTranslate();
   const { lng } = useParams();
   const pathname = usePathname();
@@ -30,129 +25,122 @@ function Navbar() {
     setMounted(true);
   }, []);
 
-  // SSR xatoliklarini oldini olish
   if (!mounted) return null;
 
   const isDark = resolvedTheme === "dark";
+
+  const getHref = (route: string) =>
+    route === "" ? `/${lng}` : `/${lng}/${route}`;
+
+  const isLinkActive = (route: string) => {
+    const href = getHref(route);
+
+    return route === ""
+      ? pathname === href
+      : pathname === href || pathname.startsWith(`${href}/`);
+  };
 
   return (
     <>
       {/* HEADER */}
       <header
         className={cn(
-          "fixed inset-x-0 top-0 z-[70] flex h-[10vh] items-center justify-between px-4 backdrop-blur-xl border-b transition-all duration-300 lg:px-8",
+          "fixed inset-x-0 top-0 z-[70] flex h-16 items-center justify-between border-b px-4 backdrop-blur-xl transition-colors duration-300 lg:h-[10vh] lg:px-8",
           isDark
-            ? "bg-slate-950/60 border-white/5"
-            : "bg-white/60 border-slate-200",
+            ? "border-white/5 bg-slate-950/80"
+            : "border-slate-200 bg-white/80",
         )}
       >
         <Logo />
 
-        {/* --- DESKTOP NAV --- */}
-        <nav className="hidden md:flex items-center gap-6">
+        {/* DESKTOP NAV */}
+        <nav className="hidden items-center gap-6 md:flex">
           {navLinks.map((link) => {
-            const href =
-              link.route === "" ? `/${lng}` : `/${lng}/${link.route}`;
-            const isActive = pathname === href;
+            const active = isLinkActive(link.route);
+
             return (
               <Link
-                href={href}
+                href={getHref(link.route)}
                 key={link.route}
                 className={cn(
-                  "relative font-medium transition-colors sm:text-sm text-lg duration-300 flex items-center gap-2",
-                  isActive
-                    ? "text-blue-600 text-xl after:absolute after:-bottom-[3.5vh] after:left-0 after:h-[2px] after:w-full after:bg-blue-500"
+                  "relative flex items-center gap-2 font-medium transition-colors duration-300",
+                  active
+                    ? "text-blue-600 after:absolute after:-bottom-[3.5vh] after:left-0 after:h-[2px] after:w-full after:bg-blue-500"
                     : isDark
-                      ? "text-slate-400 hover:text-blue-600"
+                      ? "text-slate-400 hover:text-blue-500"
                       : "text-slate-600 hover:text-blue-600",
                 )}
               >
-                {link.icon && <link.icon className="size-5 sm:size-4" />}
+                {link.icon && <link.icon className="size-4" />}
                 {t(link.name)}
               </Link>
             );
           })}
         </nav>
 
-        {/* O'ng tomon */}
+        {/* RIGHT */}
         <div className="flex items-center gap-2">
-          <LanguageChanger />
-          <ModeToggle />
-          <button
-            onClick={() => setIsOpen(!isOpen)}
-            className={cn(
-              "md:hidden p-2 rounded-xl transition-all active:scale-95",
-              isDark
-                ? "bg-slate-800 text-white"
-                : "bg-slate-100 text-slate-900",
-            )}
-          >
-            {isOpen ? <X size={22} /> : <Menu size={22} />}
-          </button>
+          <div className="hidden items-center gap-2 sm:flex">
+            <LanguageChanger />
+            <ModeToggle />
+          </div>
+
           <UserBox />
         </div>
       </header>
 
-      {/* --- MOBILE NAV --- */}
-      <div
+      {/* MOBILE BOTTOM NAV */}
+      <nav
         className={cn(
-          "fixed inset-x-0 top-0 z-[60] w-full transition-all duration-500 ease-in-out md:hidden border-b shadow-2xl",
+          "fixed inset-x-0 bottom-0 z-[70] border-t backdrop-blur-xl md:hidden",
           isDark
-            ? "bg-slate-950 border-slate-800 text-white"
-            : "bg-white border-slate-200 text-slate-900",
-          isOpen
-            ? "translate-y-[10vh] opacity-100"
-            : "-translate-y-full opacity-0",
+            ? "border-white/10 bg-slate-950/95 text-white"
+            : "border-slate-200 bg-white/95 text-slate-900",
         )}
+        style={{
+          paddingBottom: "env(safe-area-inset-bottom)",
+        }}
       >
-        <nav className="flex flex-col p-6 gap-3">
+        <div className="flex h-14 items-center justify-around px-1">
           {navLinks.map((link) => {
-            const href =
-              link.route === "" ? `/${lng}` : `/${lng}/${link.route}`;
-            const isActive = pathname === href;
+            const active = isLinkActive(link.route);
+            const Icon = link.icon;
 
             return (
               <Link
-                href={href}
+                href={getHref(link.route)}
                 key={link.route}
-                onClick={() => setIsOpen(false)}
                 className={cn(
-                  "flex items-center justify-between p-4 rounded-2xl text-lg font-bold transition-all",
-                  isActive
-                    ? "bg-blue-600 text-white shadow-md shadow-blue-500/20"
+                  "flex h-full min-w-0 flex-1 flex-col items-center justify-center gap-1 transition-colors",
+                  active
+                    ? "text-blue-500"
                     : isDark
-                      ? "text-slate-400 hover:bg-slate-900"
-                      : "text-slate-600 hover:bg-blue-50 hover:text-blue-600",
+                      ? "text-slate-400"
+                      : "text-slate-500",
                 )}
               >
-                <span className="flex items-center gap-2">
-                  {link.icon && <link.icon className="size-5" />}
-                  {t(link.name)}
-                </span>
-                {isActive ? (
-                  <div className="w-2 h-2 rounded-full bg-white animate-pulse" />
-                ) : (
-                  <ChevronRight
-                    size={18}
-                    className={isDark ? "text-slate-700" : "text-slate-300"}
+                {Icon && (
+                  <Icon
+                    className={cn(
+                      "size-[22px] transition-transform",
+                      active && "scale-110 stroke-[2.5px]",
+                    )}
                   />
                 )}
+
+                <span
+                  className={cn(
+                    "max-w-full truncate px-1 text-[9px] font-semibold",
+                    active && "font-black",
+                  )}
+                >
+                  {t(link.name)}
+                </span>
               </Link>
             );
           })}
-        </nav>
-      </div>
-
-      {/* Background Overlay */}
-      {isOpen && (
-        <div
-          className={cn(
-            "fixed inset-0 z-[50] md:hidden backdrop-blur-sm transition-all",
-            isDark ? "bg-black/60" : "bg-slate-900/20",
-          )}
-          onClick={() => setIsOpen(false)}
-        />
-      )}
+        </div>
+      </nav>
     </>
   );
 }

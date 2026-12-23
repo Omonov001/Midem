@@ -1,79 +1,177 @@
-import { NextResponse } from "next/server";
+/* eslint-disable @typescript-eslint/no-explicit-any */
+import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@clerk/nextjs/server";
 import { GetObjectCommand } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import mongoose from "mongoose";
+
+import { connectToDatabase } from "@/lib/mongoose";
 import { r2 } from "@/lib/r2";
+import Game from "@/models/game.model";
+import User from "@/models/user.model";
 
-// MASALAN: NextAuth yoki Clerk ishlatayotgan bo'lsangiz sessiyani serverda tekshirasiz
-// import { getServerSession } from "next-auth";
-// import { authOptions } from "@/lib/auth";
+export const dynamic = "force-dynamic";
 
-export async function POST(req: Request) {
+const DOWNLOAD_EXPIRY = 300;
+
+export async function POST(req: NextRequest) {
   try {
-    const body = await req.json();
-    const { fileName, gameId } = body;
+    // 1. Clerk authentication
+    const { userId: clerkId } = await auth();
 
-    // 1. Fayl nomi borligini tekshirish
-    if (!fileName) {
+    if (!clerkId) {
       return NextResponse.json(
-        { error: "Fayl nomi kiritilmagan!" },
+        { error: "Avval tizimga kiring!" },
+        { status: 401 },
+      );
+    }
+
+    // 2. Request validation
+    const body = await req.json();
+
+    const { gameId, osKey } = body ?? {};
+
+    if (
+      typeof gameId !== "string" ||
+      !mongoose.Types.ObjectId.isValid(gameId) ||
+      typeof osKey !== "string" ||
+      !/^[a-zA-Z0-9_-]{1,32}$/.test(osKey)
+    ) {
+      return NextResponse.json(
+        { error: "So'rov ma'lumotlari noto'g'ri!" },
         { status: 400 },
       );
     }
 
-    // 2. Bucket nomi mavjudligini tekshirish
-    if (!process.env.R2_BUCKET_NAME) {
-      console.error("R2_BUCKET_NAME env o'zgaruvchisi topilmadi!");
+    // 3. Database connection
+    await connectToDatabase();
+
+    // 4. User verification
+    const user = await User.findOne({ clerkId }).select(
+      "_id isBanned purchasedGames",
+    );
+
+    if (!user) {
+      return NextResponse.json(
+        { error: "Foydalanuvchi topilmadi!" },
+        { status: 404 },
+      );
+    }
+
+    if (user.isBanned) {
+      return NextResponse.json(
+        { error: "Hisobingiz cheklangan!" },
+        { status: 403 },
+      );
+    }
+
+    // 5. Game verification
+    const game = await Game.findOne({
+      _id: gameId,
+      visibility: "public",
+      request: "approved",
+    });
+
+    if (!game) {
+      return NextResponse.json(
+        { error: "O'yin topilmadi yoki mavjud emas!" },
+        { status: 404 },
+      );
+    }
+
+    // 6. OS verification
+    const selectedOS = game.selectedOS as Record<string, boolean>;
+
+    if (selectedOS?.[osKey] !== true) {
+      return NextResponse.json(
+        { error: "Bu operatsion tizim qo'llab-quvvatlanmaydi!" },
+        { status: 400 },
+      );
+    }
+
+    // 7. Get file key ONLY from MongoDB
+    const osDetails = game.osDetails as any;
+
+    const osDetail =
+      typeof osDetails?.get === "function"
+        ? osDetails.get(osKey)
+        : osDetails?.[osKey];
+
+    const fileName = osDetail?.fileName;
+
+    if (
+      typeof fileName !== "string" ||
+      !fileName.trim() ||
+      fileName.length > 1024 ||
+      fileName.startsWith("/") ||
+      fileName.includes("\\") ||
+      fileName.split("/").some((part: string) => part === "..") ||
+      /[\u0000-\u001f\u007f]/.test(fileName)
+    ) {
+      return NextResponse.json(
+        { error: "O'yin fayli topilmadi yoki noto'g'ri!" },
+        { status: 404 },
+      );
+    }
+
+    // 8. Purchase verification
+    if (game.priceType === "paid") {
+      const hasPurchased = user.purchasedGames.some(
+        (purchasedGameId: any) => String(purchasedGameId) === String(game._id),
+      );
+
+      if (!hasPurchased) {
+        return NextResponse.json(
+          {
+            error: "Yuklab olish uchun avval o'yinni sotib oling!",
+          },
+          { status: 403 },
+        );
+      }
+    }
+
+    // 9. R2 configuration
+    const bucket = process.env.R2_BUCKET_NAME;
+
+    if (!bucket) {
+      console.error("R2_BUCKET_NAME is missing");
+
       return NextResponse.json(
         { error: "Server sozlamalarida xatolik!" },
         { status: 500 },
       );
     }
 
-    /* ========================================================
-      🔒 PRO MAX XAVFSIZLIK TEKSHIRUVI (SERVER-SIDE)
-      ========================================================
-      Klientdan kelayotgan 'userHasBought' va 'isPaid' ga ishonmang!
-      Ushbu ma'lumotlarni bazadan (DB) yoki sessiyadan oling.
-    */
+    // 10. Generate signed URL
+    const downloadName = fileName.split("/").pop() || "game-download";
 
-    // A) Foydalanuvchi avtorizatsiyasini tekshirish (Masalan: NextAuth)
-    // const session = await getServerSession(authOptions);
-    // if (!session?.user) {
-    //   return NextResponse.json({ error: "Avval tizimga kiring!" }, { status: 401 });
-    // }
-
-    // B) Bazadan o'yin va foydalanuvchi xaridlarini tekshirish
-    // const game = await db.game.findUnique({ where: { id: gameId } });
-    // if (game?.isPaid) {
-    //   const hasBought = await db.purchase.findFirst({
-    //     where: { userId: session.user.id, gameId: game.id }
-    //   });
-    //   if (!hasBought) {
-    //     return NextResponse.json(
-    //       { error: "O'yinni yuklab olish uchun avval sotib oling!" },
-    //       { status: 403 }
-    //     );
-    //   }
-    // }
-
-    // 3. R2 GetObject Buyrug'i
     const command = new GetObjectCommand({
-      Bucket: process.env.R2_BUCKET_NAME,
+      Bucket: bucket,
       Key: fileName,
-      // Fayl yuklanganda to'g'ri nom bilan tushishi uchun (xohishga ko'ra):
-      ResponseContentDisposition: `attachment; filename="${encodeURIComponent(fileName)}"`,
+      ResponseContentDisposition: `attachment; filename*=UTF-8''${encodeURIComponent(downloadName)}`,
     });
 
-    // 4. Presigned URL (Vaqtinchalik link - 5 minut amal qiladi)
-    // Link muddati o'tgach, uni qayta ishlatib bo'lmaydi va fayl xavfsiz qoladi.
-    const signedUrl = await getSignedUrl(r2, command, { expiresIn: 300 });
+    const downloadUrl = await getSignedUrl(r2, command, {
+      expiresIn: DOWNLOAD_EXPIRY,
+    });
 
-    return NextResponse.json({ downloadUrl: signedUrl });
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  } catch (error: any) {
-    console.error("R2 Download Error:", error?.message || error);
     return NextResponse.json(
-      { error: "Havola yaratishda xatolik yuz berdi" },
+      {
+        success: true,
+        downloadUrl,
+        fileName: downloadName,
+      },
+      {
+        headers: {
+          "Cache-Control": "private, no-store, max-age=0",
+        },
+      },
+    );
+  } catch (error) {
+    console.error("R2 Download Error:", error);
+
+    return NextResponse.json(
+      { error: "Yuklab olishda server xatoligi yuz berdi!" },
       { status: 500 },
     );
   }

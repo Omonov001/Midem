@@ -177,14 +177,11 @@ export default function PCGameDetail({ params }: PageProps) {
   // REAL DOWNLOAD
   // ==========================================
 
-  const onDownloadClick = async (osKey: string, fileName: string) => {
-    if (!fileName) {
-      alert("Bu operatsion tizim uchun yuklab olish fayli topilmadi!");
+  const onDownloadClick = async (osKey: string) => {
+    if (!game?._id || !osKey) {
+      alert("O'yin ma'lumotlari topilmadi!");
       return;
     }
-
-    const isPaid = game.priceType === "paid";
-    const userHasBought = game.userHasBought || false;
 
     setDownloadingOs(osKey);
 
@@ -195,10 +192,8 @@ export default function PCGameDetail({ params }: PageProps) {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          fileName,
           gameId: game._id,
-          isPaid,
-          userHasBought,
+          osKey,
         }),
       });
 
@@ -209,19 +204,18 @@ export default function PCGameDetail({ params }: PageProps) {
         return;
       }
 
-      if (data.downloadUrl) {
-        const link = document.createElement("a");
-
-        link.href = data.downloadUrl;
-
-        link.setAttribute("download", fileName);
-
-        document.body.appendChild(link);
-
-        link.click();
-
-        document.body.removeChild(link);
+      if (!data.downloadUrl) {
+        throw new Error("Download havolasi olinmadi!");
       }
+
+      const link = document.createElement("a");
+
+      link.href = data.downloadUrl;
+      link.download = data.fileName || "download";
+
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
     } catch (err) {
       console.error("Download handling error:", err);
 
@@ -240,15 +234,13 @@ export default function PCGameDetail({ params }: PageProps) {
       return;
     }
 
-    const { osKey, fileName } = pendingDownload;
+    const { osKey } = pendingDownload;
 
-    // Modalni yopamiz
     setIsDownloadGuideOpen(false);
     setPendingDownload(null);
     setGuideWatched(false);
 
-    // Haqiqiy download
-    onDownloadClick(osKey, fileName);
+    onDownloadClick(osKey);
   };
 
   // ==========================================

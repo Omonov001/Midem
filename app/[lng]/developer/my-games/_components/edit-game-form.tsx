@@ -101,7 +101,7 @@ export default function EditGameForm({ gameSlug }: { gameSlug: string }) {
   const [selectedOS, setSelectedOS] = useState<Record<string, boolean>>({});
   const [osDetails, setOsDetails] = useState<Record<string, IOSDetail>>({});
   const [priceType, setPriceType] = useState<"free" | "paid">("free");
-  const [price, setPrice] = useState<number>(0);
+  const [miCreditsPrice, setMiCreditsPrice] = useState<number>(0);
 
   const [techData, setTechData] = useState<ITechnicalDetails>({
     version: "",
@@ -141,7 +141,7 @@ export default function EditGameForm({ gameSlug }: { gameSlug: string }) {
         setSelectedOS(data.selectedOS || {});
         setOsDetails(data.osDetails || {});
         setPriceType(data.priceType || "free");
-        setPrice(data.price || 0);
+        setMiCreditsPrice(data.miCreditsPrice || 0);
 
         setTechData(
           data.techData || {
@@ -504,7 +504,7 @@ export default function EditGameForm({ gameSlug }: { gameSlug: string }) {
         selectedOS,
         osDetails: updatedOsDetails,
         priceType,
-        price: priceType === "paid" ? price : 0,
+        miCreditsPrice: priceType === "paid" ? miCreditsPrice : 0,
         techData,
         langData: updatedLangData,
         request: "requested",
@@ -1274,18 +1274,23 @@ export default function EditGameForm({ gameSlug }: { gameSlug: string }) {
               {priceType === "paid" && (
                 <div className="space-y-1.5 flex-1 w-full">
                   <label className="text-[11px] font-black uppercase opacity-60 italic">
-                    Narxi ($)
+                    Narxi (MI Coins)
                   </label>
 
                   <input
                     type="number"
-                    min="0"
-                    step="0.01"
-                    value={price}
+                    min="1"
+                    step="1"
+                    value={miCreditsPrice}
                     onChange={(e) => {
                       const value = e.target.value;
+                      const parsed = Number(value);
 
-                      setPrice(value === "" ? 0 : Number(value));
+                      setMiCreditsPrice(
+                        value === "" || !Number.isFinite(parsed)
+                          ? 0
+                          : Math.max(0, Math.floor(parsed)),
+                      );
                     }}
                     className={inputClass}
                   />
