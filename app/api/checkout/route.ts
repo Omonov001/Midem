@@ -105,7 +105,6 @@ export async function POST(req: NextRequest) {
       }
 
       const commission = Math.floor((price * MIDEM_COMMISSION) / 100);
-
       const developerShare = price - commission;
 
       // Balans, xarid qilingan o'yin va gamesCount
@@ -127,7 +126,7 @@ export async function POST(req: NextRequest) {
           },
         },
         {
-          new: true,
+          returnDocument: "after",
           session,
           runValidators: true,
         },
